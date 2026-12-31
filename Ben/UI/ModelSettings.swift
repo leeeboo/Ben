@@ -33,9 +33,11 @@ struct ModelSettings: View {
 
         SettingsCard {
             serviceFields
+            Divider()
+            ModelPickerRow(settings: settings, compact: compact)
             if compact {
                 Divider()
-                ModelAndReasoningSection(settings: settings, compact: true)
+                ReasoningRow(settings: settings, compact: true)
             }
         }
         .onChange(of: settings.currentLLMConfig()) { resetTest() }
@@ -102,16 +104,19 @@ struct ModelSettings: View {
 
     private var advancedSettings: some View {
         SettingsCard {
-            ModelAndReasoningSection(settings: settings)
-            Divider()
-            SettingRow(title: "自定义温度", detail: settings.useCustomTemperature ? nil : "关闭时使用模型默认值。") {
-                if settings.useCustomTemperature {
-                    Slider(value: $settings.temperature, in: 0...1, step: 0.1)
-                        .frame(maxWidth: 185).accessibilityLabel("温度")
-                    Text(settings.temperature, format: .number.precision(.fractionLength(1))).monospacedDigit()
+            DisclosureGroup("高级参数") {
+                ReasoningRow(settings: settings)
+                Divider()
+                SettingRow(title: "自定义温度", detail: settings.useCustomTemperature ? nil : "关闭时使用模型默认值。") {
+                    if settings.useCustomTemperature {
+                        Slider(value: $settings.temperature, in: 0...1, step: 0.1)
+                            .frame(maxWidth: 185).accessibilityLabel("温度")
+                        Text(settings.temperature, format: .number.precision(.fractionLength(1))).monospacedDigit()
+                    }
+                    Toggle("自定义温度", isOn: $settings.useCustomTemperature).labelsHidden()
                 }
-                Toggle("自定义温度", isOn: $settings.useCustomTemperature).labelsHidden()
             }
+            .padding(.vertical, 14)
         }
     }
 

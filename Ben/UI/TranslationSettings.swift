@@ -2,12 +2,16 @@ import SwiftUI
 
 struct TranslationSettings: View {
     @Bindable var settings: AppSettings
+    @Bindable var navigation: SettingsNavigation
     @Environment(\.colorScheme) private var scheme
     @State private var confirmReset = false
     @FocusState private var editing: Bool
 
     var body: some View {
-        SettingsHeading(title: "翻译偏好") { EmptyView() }
+        SettingsHeading(title: "翻译") {
+            Text(settings.isActionEnabled(TranslateAction().id) ? "已启用" : "已关闭 · 仍可设置")
+                .settingNote()
+        }
 
         SettingsCard {
             HStack(spacing: 16) {
@@ -36,8 +40,32 @@ struct TranslationSettings: View {
         }
 
         SettingsCard {
+            SettingRow(title: "单次翻译上限", detail: "超出时只翻译前面的文字。") {
+                Text("\(settings.maxInputCharacters.formatted()) 个字符").monospacedDigit()
+                Stepper("单次翻译上限", value: $settings.maxInputCharacters, in: 1000...20000, step: 1000)
+                    .labelsHidden()
+            }
+        }
+        SettingsCard {
+            let service = settings.providerPreset.displayName + " · " + settings.model
+            SettingRow(title: "模型服务", detail: settings.isAPIConfigured ? service : "未配置，本地功能可直接使用。") {
+                SettingsLink(title: settings.isAPIConfigured ? "管理" : "去配置") {
+                    navigation.open(.page(.model))
+                }
+            }
+        }
+        SettingsCard {
+            DisclosureGroup("自定义翻译提示词", isExpanded: $navigation.promptExpanded) {
+                promptEditor
+            }
+            .padding(.vertical, 14)
+        }
+    }
+
+    private var promptEditor: some View {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("翻译提示词").fontWeight(.semibold)
+                Text("使用 {{target_language}} 代入目标语言。").settingNote().textSelection(.enabled)
                 Spacer()
                 Button("恢复默认") { confirmReset = true }
                     .buttonStyle(SettingsButtonStyle(subdued: true))
@@ -66,8 +94,6 @@ struct TranslationSettings: View {
                     .strokeBorder(editing ? Palette.accent(scheme) : .primary.opacity(0.09))
                     .allowsHitTesting(false))
                 .padding(.vertical, 10)
-            Text("使用 {{target_language}} 代入目标语言。")
-                .settingNote().textSelection(.enabled).padding(.bottom, 15)
         }
     }
 

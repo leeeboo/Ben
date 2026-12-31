@@ -35,7 +35,9 @@ Ben 启动后会出现在菜单栏。若已有另一份 Ben 在运行，先从�
 | 翻译 | 将选中文字发送给你配置的模型，逐步显示译文 |
 | 简 ⇄ 繁 | 在本机用 OpenCC 自动识别方向，简体转标准繁体，繁体转简体 |
 
-操作条只显示当前选区可用的功能。选区含汉字时显示「简 ⇄ 繁」，中英混排也可以转换。只开简繁转换时，选中纯英文、数字或标点不会弹窗。全部关闭后 Ben 停止划词监听。菜单栏的「暂停划词弹出」会保留各项选择。
+操作条只显示当前选区可用的功能。选区含汉字时显示「简 ⇄ 繁」，中英混排也可以转换。只开简繁转换时，选中纯英文、数字或标点不会弹窗。全部关闭后 Ben 停止划词监听。也可以在设置侧栏底部或菜单栏临时暂停划词，保留各项选择。
+
+在「划词功能」下方切换中文和英文示例，即可预览对应的操作条。预览只用示例文字，不会请求模型或改动剪贴板。
 
 只用简繁转换时可以跳过模型配置。Ben 比较 OpenCC 的 `s2t` 和 `t2s` 结果，简繁混排时采用改动字数较多的方向，平局时转为繁体。转换保留空格和换行，不套用模型翻译的字数上限，点击「复制」即可取用结果，原文保持不变。
 
@@ -44,7 +46,7 @@ Ben 启动后会出现在菜单栏。若已有另一份 Ben 在运行，先从�
 <details>
 <summary>查看功能开关和实时预览</summary>
 
-<img src="docs/images/action-settings.png" width="746" alt="划词功能设置，每个功能都能单独开关，下方实时预览操作条">
+<img src="docs/images/action-settings.png" width="820" alt="划词功能设置，每个功能都能单独开关，下方实时预览操作条">
 
 </details>
 
@@ -60,14 +62,15 @@ Ben 启动后会出现在菜单栏。若已有另一份 Ben 在运行，先从�
 ## 阅读与操作
 
 - **对照阅读**　展开原文，拖动卡片顶部调整位置。固定后，新的选区不会覆盖当前译文。按 Esc 或点关闭按钮退出。
-- **切换语言**　在卡片顶部切换本次翻译的目标语言。要更改默认方向，进入「翻译偏好」交换两种语言。自定义提示词支持 `{{target_language}}` 占位符。
+- **切换语言**　在卡片顶部切换本次翻译的目标语言。要更改默认方向，进入「划词功能」，点「翻译」旁的「设置」，即可交换两种语言。这里也可以调整单次翻译上限和自定义提示词，提示词支持 `{{target_language}}` 占位符。
 - **控制生成**　译文逐步显示。停止后可以复制已经生成的内容，也可以重试。
 - **限制弹出范围**　从菜单栏暂停划词，或在「排除应用」添加不希望出现浮窗的应用。检测到 PopClip 时，Ben 会尝试将浮窗放在选区另一侧。
 
 <details>
-<summary>查看通用设置</summary>
+<summary>查看翻译和通用设置</summary>
 
-<img src="docs/images/settings.png" width="746" alt="划词开关、辅助功能权限、剪贴板兼容模式与单次翻译上限">
+<img src="docs/images/translation-settings.png" width="820" alt="翻译设置中的目标语言、单次翻译上限、模型服务入口和提示词">
+<img src="docs/images/settings.png" width="820" alt="通用设置中的登录启动、辅助功能权限、剪贴板兼容模式和许可">
 
 </details>
 
@@ -100,4 +103,4 @@ Copyright © 2026 Albert
 
 Ben 自有代码采用 [MIT + No Capture License 1.1](LICENSE)（`LicenseRef-MITNC-1.1`）。这是源码可见许可，包含针对特定主体和用途的限制，不属于 OSI 开源许可。使用、修改或再分发前请阅读完整条款。
 
-[OpenCC 1.4.2](https://github.com/BYVoid/OpenCC/releases/tag/ver.1.4.2) 及本项目使用的词典遵循 [Apache-2.0](https://github.com/BYVoid/OpenCC/blob/ver.1.4.2/LICENSE)。Ben 使用上游原版源码、配置和词典构建流程。独立第三方组件保留各自的许可，不适用 Ben 的 MITNC-1.1 限制。再分发应用包时请保留 [第三方许可与署名](THIRD_PARTY_NOTICES.txt) 和 Ben 的许可文件。也可在「偏好设置 → 划词功能 → 第三方许可」中查看。
+[OpenCC 1.4.2](https://github.com/BYVoid/OpenCC/releases/tag/ver.1.4.2) 及本项目使用的词典遵循 [Apache-2.0](https://github.com/BYVoid/OpenCC/blob/ver.1.4.2/LICENSE)。Ben 使用上游原版源码、配置和词典构建流程。独立第三方组件保留各自的许可，不适用 Ben 的 MITNC-1.1 限制。再分发应用包时请保留 [第三方许可与署名](THIRD_PARTY_NOTICES.txt) 和 Ben 的许可文件。也可在「偏好设置 → 通用 → 关于 Ben → 第三方许可与署名」中查看。

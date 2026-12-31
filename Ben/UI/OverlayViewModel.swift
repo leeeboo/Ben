@@ -69,7 +69,7 @@ final class OverlayViewModel: SelectionActionPresenter {
     }
 
     func availableActions(for context: SelectionContext) -> [any SelectionAction] {
-        actions.filter { $0.isAvailable(for: context) }
+        ActionCatalog.available(actions, for: context)
     }
 
     func showActionBar(for context: SelectionContext) {

@@ -77,8 +77,33 @@ struct ConvertChineseAction: SelectionAction {
 }
 
 enum ActionCatalog {
-    static let all: [any SelectionAction] = [
-        TranslateAction(),
-        ConvertChineseAction()
+    enum Configuration: String, Sendable { case translation = "翻译" }
+    enum Processing: String, Sendable { case model = "模型", local = "本地" }
+
+    struct Entry: Identifiable, Sendable {
+        let action: any SelectionAction
+        let processing: Processing
+        let configuration: Configuration?
+        let example: @Sendable (String) -> String
+        let summary: @MainActor @Sendable (AppSettings) -> String
+        var id: String { action.id }
+    }
+
+    static let entries: [Entry] = [
+        Entry(action: TranslateAction(), processing: .model, configuration: .translation,
+              example: { $0 == "图书馆" ? "library" : "图书馆" }) { settings in
+            let first = settings.primaryLanguage.displayName
+            let second = settings.secondaryLanguage.displayName
+            let languages = first == second ? first : "\(first) ⇄ \(second)"
+            return "\(languages) · 单次上限 \(settings.maxInputCharacters.formatted()) 个字符"
+        },
+        Entry(action: ConvertChineseAction(), processing: .local, configuration: nil, example: { _ in "圖書館" }) { _ in
+            "选区含汉字时显示，自动判断转换方向。"
+        }
     ]
+    static let all = entries.map(\.action)
+
+    static func available(_ actions: [any SelectionAction], for context: SelectionContext) -> [any SelectionAction] {
+        actions.filter { $0.isAvailable(for: context) }
+    }
 }

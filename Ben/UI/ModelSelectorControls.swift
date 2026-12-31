@@ -50,21 +50,13 @@ final class ModelListLoader {
     }
 }
 
-struct ModelAndReasoningSection: View {
+struct ModelPickerRow: View {
     @Bindable var settings: AppSettings
     var compact = false
     @State private var showingModels = false
     @Environment(\.colorScheme) private var scheme
     @FocusState private var focused: Bool
     private var accent: Color { Palette.accent(scheme) }
-
-    private var effortOptions: [ReasoningEffort] {
-        var options = settings.reasoningEffortOptionsForCurrentModel
-        if !options.contains(settings.reasoningEffort) {
-            options.append(settings.reasoningEffort)
-        }
-        return options
-    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -110,8 +102,27 @@ struct ModelAndReasoningSection: View {
         .onChange(of: settings.credentialAccount) { showingModels = false }
         .onChange(of: settings.apiKey) { showingModels = false }
         .onDisappear { showingModels = false }
+        .onChange(of: settings.model) { _, _ in
+            if !settings.reasoningEffortOptionsForCurrentModel.contains(settings.reasoningEffort) {
+                settings.reasoningEffort = .auto
+            }
+        }
+    }
+}
 
-        Divider()
+struct ReasoningRow: View {
+    @Bindable var settings: AppSettings
+    var compact = false
+
+    private var effortOptions: [ReasoningEffort] {
+        var options = settings.reasoningEffortOptionsForCurrentModel
+        if !options.contains(settings.reasoningEffort) {
+            options.append(settings.reasoningEffort)
+        }
+        return options
+    }
+
+    var body: some View {
         SettingRow(title: "思考强度", detail: compact ? nil : "降低强度通常能更快获得译文。", compact: compact) {
             Picker("思考强度", selection: $settings.reasoningEffort) {
                 ForEach(effortOptions) { effort in
@@ -119,11 +130,6 @@ struct ModelAndReasoningSection: View {
                 }
             }
             .labelsHidden().fixedSize()
-            .onChange(of: settings.model) { _, _ in
-                if !settings.reasoningEffortOptionsForCurrentModel.contains(settings.reasoningEffort) {
-                    settings.reasoningEffort = .auto
-                }
-            }
         }
     }
 }

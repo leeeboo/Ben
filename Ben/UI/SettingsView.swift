@@ -42,43 +42,109 @@ final class SettingsWindow: NSWindow {
 }
 
 enum SettingsPage: String, CaseIterable {
-    case general = "通用"
     case actions = "划词功能"
-    case translation = "翻译偏好"
-    case model = "模型服务"
     case exclusions = "排除应用"
+    case model = "模型服务"
+    case general = "通用"
 
     var icon: String {
         switch self {
-        case .general: "gearshape"
         case .actions: "square.grid.2x2"
-        case .translation: "character.bubble"
-        case .model: "cpu"
         case .exclusions: "rectangle.slash"
+        case .model: "cpu"
+        case .general: "gearshape"
+        }
+    }
+}
+
+enum SettingsScreen: Hashable {
+    case page(SettingsPage)
+    case detail(ActionCatalog.Configuration)
+
+    var title: String {
+        switch self {
+        case .page(let page): page.rawValue
+        case .detail(let configuration): configuration.rawValue
+        }
+    }
+
+    var sidebar: SettingsPage {
+        switch self {
+        case .page(let page): page
+        case .detail: .actions
         }
     }
 }
 
 @MainActor @Observable
 final class SettingsNavigation {
-    var page = SettingsPage.general
+    private(set) var screen = SettingsScreen.page(.actions)
+    private var history: [SettingsScreen] = []
+    var previousTitle: String? { history.last?.title }
+    var sample = SelectionSample.chinese
+    var topActionID: String?
+    var promptExpanded = false
+
+    func select(_ page: SettingsPage) {
+        history.removeAll()
+        screen = .page(page)
+    }
+
+    func open(_ destination: SettingsScreen) {
+        guard screen != destination else { return }
+        history.append(screen)
+        screen = destination
+    }
+
+    func back() {
+        if let previous = history.popLast() { screen = previous }
+    }
+}
+
+enum SelectionStatus: String {
+    case empty = "未启用功能"
+    case paused = "划词已暂停"
+    case needsPermission = "等待授权"
+    case active = "划词已开启"
+
+    @MainActor init(settings: AppSettings, trusted: Bool) {
+        if settings.enabledActions.isEmpty { self = .empty }
+        else if !settings.isEnabled { self = .paused }
+        else { self = trusted ? .active : .needsPermission }
+    }
+
+    var hint: String {
+        switch self {
+        case .empty: "选择划词功能"
+        case .paused: "恢复划词"
+        case .needsPermission: "前往通用设置"
+        case .active: "暂停划词"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .empty, .needsPermission: "chevron.right"
+        case .paused: "play.fill"
+        case .active: "pause.fill"
+        }
+    }
 }
 
 struct SettingsView: View {
-    @Bindable var settings: AppSettings
+    let settings: AppSettings
     let navigation: SettingsNavigation
-    let overlay: OverlayViewModel
-    let onTestSelectionOverlay: () -> Void
 
-    private var page: SettingsPage { navigation.page }
+    private var page: SettingsPage { navigation.screen.sidebar }
     @State private var trusted = AccessibilityPermission.isTrusted
+    private var status: SelectionStatus { SelectionStatus(settings: settings, trusted: trusted) }
     @Environment(\.colorScheme) private var scheme
     private var accent: Color { Palette.accent(scheme) }
 
     func makeWindow(onDismissPreview: @escaping () -> Void = {}) -> NSWindow {
         SettingsWindow.installEditingMenuIfNeeded()
         let window = SettingsWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 746, height: 490),
+            contentRect: NSRect(x: 0, y: 0, width: 820, height: 538),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
@@ -101,27 +167,46 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             sidebar
             Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    switch page {
-                    case .general:
-                        GeneralSettings(settings: settings, trusted: $trusted, pinned: overlay.isPinned, preview: onTestSelectionOverlay)
-                    case .actions:
-                        ActionSettings(settings: settings)
-                    case .translation:
-                        TranslationSettings(settings: settings)
-                    case .model:
-                        ModelSettings(settings: settings)
-                    case .exclusions:
-                        ExclusionSettings(settings: settings)
+            VStack(alignment: .leading, spacing: 6) {
+                if let title = navigation.previousTitle {
+                    Button(action: navigation.back) {
+                        Label(title, systemImage: "chevron.left")
+                            .font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 4).frame(height: 23)
                     }
+                    .buttonStyle(OverlayButtonStyle(tint: accent))
+                    .foregroundStyle(accent)
+                    .keyboardShortcut("[", modifiers: .command)
+                    .accessibilityLabel("返回" + title)
+                    .padding(.leading, 22)
                 }
-                .padding(.horizontal, 26)
-                .padding(.top, 36)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                if navigation.screen == .page(.actions) {
+                    ActionSettings(settings: settings, navigation: navigation, status: status)
+                        .padding(.horizontal, 26).padding(.bottom, 20)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 15) {
+                            switch navigation.screen {
+                            case .page(.general):
+                                GeneralSettings(settings: settings, trusted: $trusted)
+                            case .page(.model):
+                                ModelSettings(settings: settings)
+                            case .page(.exclusions):
+                                ExclusionSettings(settings: settings)
+                            case .detail(.translation):
+                                TranslationSettings(settings: settings, navigation: navigation)
+                            case .page(.actions):
+                                EmptyView()
+                            }
+                        }
+                        .padding(.horizontal, 26).padding(.bottom, 24)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .id(navigation.screen)
+                }
             }
-            .id(page)
+            .padding(.top, navigation.previousTitle == nil ? 32 : 17)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .background(Palette.canvas(scheme))
         .ignoresSafeArea()
@@ -144,7 +229,7 @@ struct SettingsView: View {
 
             ForEach(Array(SettingsPage.allCases.enumerated()), id: \.element) { index, item in
                 Button {
-                    navigation.page = item
+                    navigation.select(item)
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: item.icon).frame(width: 19)
@@ -163,19 +248,34 @@ struct SettingsView: View {
             }
 
             Spacer()
-            HStack(spacing: 8) {
-                Circle().fill(!settings.shouldMonitorSelection ? Color.secondary : trusted ? accent : .orange)
-                    .frame(width: 7, height: 7)
-                Text(settings.enabledActions.isEmpty ? "划词功能已关闭" : !settings.isEnabled ? "划词已暂停" : trusted ? "划词已开启" : "等待辅助功能授权")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
+            Divider().padding(.horizontal, 5)
+            Button {
+                switch status {
+                case .empty: navigation.select(.actions)
+                case .needsPermission: navigation.select(.general)
+                case .paused, .active: settings.isEnabled.toggle()
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Circle().fill(status == .active ? accent : status == .needsPermission ? Color.orange : Color.secondary)
+                        .frame(width: 7, height: 7)
+                    Text(status.rawValue)
+                    Spacer()
+                    Image(systemName: status.icon).font(.system(size: 11, weight: .medium))
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(height: 34).padding(.horizontal, 10)
+                .contentShape(Rectangle())
             }
-            .padding(.leading, 16)
+            .buttonStyle(OverlayButtonStyle())
+            .accessibilityLabel(status.rawValue + "，" + status.hint)
+            .help(status.hint)
         }
         .padding(.horizontal, 12)
         .padding(.top, 41)
-        .padding(.bottom, 24)
-        .frame(width: 170)
+        .padding(.bottom, 14)
+        .frame(width: 182)
         .background(Palette.surface(scheme).opacity(0.62))
     }
 }
@@ -197,49 +297,15 @@ struct SettingsHeading<Accessory: View>: View {
 private struct GeneralSettings: View {
     @Bindable var settings: AppSettings
     @Binding var trusted: Bool
-    let pinned: Bool
-    let preview: () -> Void
     @State private var loginEnabled = false
     @State private var loginFailed = false
     @State private var showClipboardInfo = false
+    @State private var license: License?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        SettingsHeading(title: "通用") {
-            Button(action: preview) {
-                Label("预览浮窗", systemImage: "eye")
-            }
-            .buttonStyle(SettingsButtonStyle())
-            .disabled(pinned || settings.enabledActions.isEmpty)
-            .help(pinned ? "请先取消固定结果卡片" : "用示例文本预览划词功能")
-        }
-
+        SettingsHeading(title: "通用") { EmptyView() }
         SettingsCard {
-            SettingRow(title: "划词总开关", detail: settings.enabledActions.isEmpty ? "请在「划词功能」中至少启用一项。" : "暂停所有划词功能，保留你的功能选择。") {
-                Toggle("划词总开关", isOn: $settings.isEnabled).labelsHidden()
-            }
-            Divider()
-            SettingRow(title: "辅助功能权限", detail: trusted ? "允许 Ben 读取选中的文字。" : "请在系统设置中允许 Ben 读取选区。") {
-                if trusted {
-                    Label("已授权", systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Palette.accent(scheme))
-                } else {
-                    Button("前往授权") {
-                        AccessibilityPermission.requestPermissionPrompt()
-                        AccessibilityPermission.openSystemSettings()
-                    }
-                    .buttonStyle(SettingsButtonStyle())
-                }
-                Button { trusted = AccessibilityPermission.isTrusted } label: {
-                    Image(systemName: "arrow.clockwise").frame(width: 24, height: 26)
-                }
-                .foregroundStyle(.secondary)
-                .buttonStyle(OverlayButtonStyle())
-                .accessibilityLabel("刷新授权状态")
-                .help("刷新授权状态")
-            }
-            Divider()
             SettingRow(title: "登录时启动 Ben") {
                 Toggle("登录时启动 Ben", isOn: Binding(get: { loginEnabled }, set: { newValue in
                     settings.launchAtLogin = newValue
@@ -259,8 +325,29 @@ private struct GeneralSettings: View {
         }
 
         VStack(alignment: .leading, spacing: 9) {
-            Text("取词设置").font(.system(size: 14, weight: .semibold)).padding(.leading, 2)
+            Text("取词与权限").font(.system(size: 14, weight: .semibold))
             SettingsCard {
+                SettingRow(title: "辅助功能权限", detail: trusted ? "允许 Ben 读取选中的文字。" : "请在系统设置中允许 Ben 读取选区。") {
+                    if trusted {
+                        Label("已授权", systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Palette.accent(scheme))
+                    } else {
+                        Button("前往授权") {
+                            AccessibilityPermission.requestPermissionPrompt()
+                            AccessibilityPermission.openSystemSettings()
+                        }
+                        .buttonStyle(SettingsButtonStyle())
+                    }
+                    Button { trusted = AccessibilityPermission.isTrusted } label: {
+                        Image(systemName: "arrow.clockwise").frame(width: 24, height: 26)
+                    }
+                    .foregroundStyle(.secondary)
+                    .buttonStyle(OverlayButtonStyle())
+                    .accessibilityLabel("刷新授权状态")
+                    .help("刷新授权状态")
+                }
+                Divider()
                 SettingRow(title: "剪贴板兼容模式", detail: "无法读取选区时，模拟 ⌘C 并尝试恢复剪贴板。") {
                     Button { showClipboardInfo.toggle() } label: {
                         Image(systemName: "info.circle").frame(width: 24, height: 26)
@@ -274,13 +361,46 @@ private struct GeneralSettings: View {
                     }
                     Toggle("剪贴板兼容模式", isOn: $settings.enablePasteboardFallback).labelsHidden()
                 }
-                Divider()
-                SettingRow(title: "单次翻译上限") {
-                    Text("\(settings.maxInputCharacters.formatted()) 个字符").monospacedDigit()
-                    Stepper("单次翻译上限", value: $settings.maxInputCharacters, in: 1000...20000, step: 1000)
-                        .labelsHidden()
+            }
+        }
+
+        VStack(alignment: .leading, spacing: 9) {
+            Text("关于 Ben").font(.system(size: 14, weight: .semibold))
+            SettingsCard {
+                let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+                SettingRow(title: "Ben " + version, detail: "MITNC-1.1 · OpenCC 及相关组件") {
+                    Button("软件许可") { license = .ben }
+                        .buttonStyle(SettingsButtonStyle(subdued: true))
+                    Button("第三方许可与署名") { license = .thirdParty }
+                        .buttonStyle(SettingsButtonStyle())
                 }
             }
+        }
+        .sheet(item: $license) { document in
+            VStack(alignment: .leading, spacing: 14) {
+                Text(document.rawValue).font(.title2.bold())
+                ScrollView {
+                    Text(document.contents).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                HStack {
+                    Spacer()
+                    Button("完成") { license = nil }.keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(20).frame(width: 580, height: 385)
+        }
+    }
+
+    private enum License: String, Identifiable {
+        case ben = "软件许可"
+        case thirdParty = "第三方许可与署名"
+        var id: String { rawValue }
+        var contents: String {
+            let file = self == .ben ? "LICENSE" : "THIRD_PARTY_NOTICES.txt"
+            guard let url = Bundle.main.url(forResource: file, withExtension: nil),
+                  let text = try? String(contentsOf: url, encoding: .utf8) else { return "无法读取 " + file }
+            return text
         }
     }
 }

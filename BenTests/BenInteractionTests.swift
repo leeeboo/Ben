@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import Ben
 
@@ -9,7 +10,7 @@ private final class MemoryKeychain: APIKeyStore {
 }
 
 private struct TestAction: SelectionAction {
-    let id = "another-action"
+    var id = "another-action"
     let title = "Test"
     let systemImage = "doc"
     let executionMode: SelectionActionExecutionMode
@@ -218,6 +219,62 @@ final class BenInteractionTests: XCTestCase {
         model.close()
     }
 
+    func testFeatureNavigationAndDirectModelLink() {
+        let navigation = SettingsNavigation()
+        XCTAssertEqual(SettingsPage.allCases, [.actions, .exclusions, .model, .general])
+        XCTAssertEqual(navigation.screen, .page(.actions))
+        XCTAssertEqual(ActionCatalog.entries.compactMap(\.configuration), [.translation])
+        XCTAssertEqual(ActionCatalog.entries.map(\.processing), [.model, .local])
+        navigation.sample = .english
+        navigation.open(.detail(.translation))
+        XCTAssertEqual(navigation.screen.sidebar, .actions)
+        navigation.open(.page(.model))
+        XCTAssertEqual(navigation.previousTitle, "翻译")
+        navigation.back()
+        XCTAssertEqual(navigation.screen, .detail(.translation))
+        navigation.back()
+        XCTAssertEqual(navigation.screen, .page(.actions))
+        XCTAssertEqual(navigation.sample, .english)
+        navigation.open(.detail(.translation))
+        navigation.select(.model)
+        XCTAssertNil(navigation.previousTitle)
+        navigation.back()
+        XCTAssertEqual(navigation.screen, .page(.model))
+    }
+
+    func testPreviewUsesSelectionRulesWithoutNeedingCredentials() {
+        let (settings, _, _) = settingsFixture()
+        settings.apiKey = ""
+        let model = OverlayViewModel(settings: settings)
+        for translation in [true, false] {
+            settings.setAction("translate", enabled: translation)
+            for conversion in [true, false] {
+                settings.setAction("opencc", enabled: conversion)
+                for sample in SelectionSample.allCases {
+                    let live = model.availableActions(for: context(sample.text))
+                    XCTAssertEqual(sample.actions(in: settings).map(\.id), live.map(\.id))
+                }
+                XCTAssertEqual(SelectionSample.english.actions(in: settings).count, translation ? 1 : 0)
+            }
+        }
+        XCTAssertFalse(settings.isAPIConfigured)
+        XCTAssertEqual(model.requestNumber, 0)
+    }
+
+    func testSidebarSeparatesPausedEmptyAndNoPermission() {
+        let (settings, _, _) = settingsFixture()
+        XCTAssertEqual(SelectionStatus(settings: settings, trusted: true), .active)
+        XCTAssertEqual(SelectionStatus(settings: settings, trusted: false), .needsPermission)
+        settings.isEnabled = false
+        XCTAssertEqual(SelectionStatus(settings: settings, trusted: true), .paused)
+        for action in ActionCatalog.all { settings.setAction(action.id, enabled: false) }
+        XCTAssertEqual(SelectionStatus(settings: settings, trusted: true), .empty)
+        settings.setAction("opencc", enabled: true)
+        XCTAssertEqual(SelectionStatus(settings: settings, trusted: true), .paused)
+        settings.isEnabled = true
+        XCTAssertEqual(settings.enabledActions.map(\.id), ["opencc"])
+    }
+
     func testAllActionCombinationsPersistAndControlMonitoring() {
         let (settings, defaults, store) = settingsFixture()
         let catalog = ActionCatalog.all
@@ -355,6 +412,19 @@ final class BenInteractionTests: XCTestCase {
         XCTAssertEqual(model.context?.text, "第二次")
         XCTAssertEqual(model.translatedText, "")
         XCTAssertFalse(model.isStreaming)
+    }
+
+    func testAdditionalActionsFitWithinSingleRowUsingOverflow() {
+        let actions = (0..<6).map { index in
+            TestAction(id: "test-\(index)", executionMode: .immediate) { _ in }
+        }
+        let host = NSHostingController(rootView: ActionBarView(actions: actions) { _ in })
+        let wide = host.sizeThatFits(in: CGSize(width: 800, height: 44))
+        let narrow = host.sizeThatFits(in: CGSize(width: 245, height: 44))
+        XCTAssertGreaterThan(wide.width, 300)
+        XCTAssertGreaterThan(narrow.width, 140)
+        XCTAssertLessThanOrEqual(narrow.width, 245)
+        XCTAssertEqual(narrow.height, wide.height)
     }
 
     func testMultipleActionsFitOneRowAndCollapseToOne() async throws {

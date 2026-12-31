@@ -82,3 +82,22 @@ private struct SettingsFieldStyle: ViewModifier {
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(focused ? Palette.accent(scheme) : .primary.opacity(0.10)).allowsHitTesting(false))
     }
 }
+
+struct SettingsLink: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(title)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+            }
+            .font(.system(size: 12, weight: .medium))
+            .padding(.horizontal, 7).frame(height: 28)
+        }
+        .buttonStyle(OverlayButtonStyle())
+        .foregroundStyle(.secondary)
+        .fixedSize()
+    }
+}

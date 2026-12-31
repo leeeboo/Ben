@@ -21,8 +21,28 @@ struct ActionBarView: View {
     var select: ((any SelectionAction) -> Void)?
 
     var body: some View {
+        Group {
+            if actions.count <= 2 {
+                row(showing: actions.count)
+            } else {
+                // Keep a single row. Prefer the longest prefix that fits with its overflow menu.
+                ViewThatFits(in: .horizontal) {
+                    ForEach((0...actions.count).reversed(), id: \.self) { count in
+                        row(showing: count)
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(select != nil)
+        .background(LinearGradient(colors: [Palette.ink, Color(red: 0.12, green: 0.17, blue: 0.21)],
+                                   startPoint: .bottomTrailing, endPoint: .topLeading))
+        .clipShape(Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.8).allowsHitTesting(false))
+    }
+
+    private func row(showing count: Int) -> some View {
         HStack(spacing: 0) {
-            ForEach(actions, id: \.id) { action in
+            ForEach(actions.prefix(count), id: \.id) { action in
                 if action.id != actions.first?.id {
                     Rectangle().fill(.white.opacity(0.18)).frame(width: 1, height: 15)
                 }
@@ -51,13 +71,20 @@ struct ActionBarView: View {
                 .accessibilityLabel(action.title)
                 .help(action.title)
             }
+            if count < actions.count {
+                if count > 0 { Rectangle().fill(.white.opacity(0.18)).frame(width: 1, height: 15) }
+                Menu {
+                    ForEach(actions.dropFirst(count), id: \.id) { action in
+                        Button(action.title) { select?(action) }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").foregroundStyle(Palette.mint).frame(width: 40, height: 34)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("更多功能")
+            }
         }
         .fixedSize()
-        .allowsHitTesting(select != nil)
-        .background(LinearGradient(colors: [Palette.ink, Color(red: 0.12, green: 0.17, blue: 0.21)],
-                                   startPoint: .bottomTrailing, endPoint: .topLeading))
-        .clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.8).allowsHitTesting(false))
     }
 }
 

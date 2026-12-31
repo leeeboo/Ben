@@ -63,7 +63,7 @@ final class AppCoordinator: NSObject {
         }
 
         overlayViewModel.onOpenSettings = { [weak self] in
-            self?.settingsNavigation.page = .model
+            self?.settingsNavigation.select(.model)
             self?.openSettings()
         }
 
@@ -182,7 +182,7 @@ final class AppCoordinator: NSObject {
     }
 
     @objc private func openActions() {
-        settingsNavigation.page = .actions
+        settingsNavigation.select(.actions)
         openSettings()
     }
 
@@ -210,9 +210,7 @@ final class AppCoordinator: NSObject {
             return
         }
 
-        let view = SettingsView(settings: settings, navigation: settingsNavigation, overlay: overlayViewModel) { [weak self] in
-            self?.previewOverlayAtCursor()
-        }
+        let view = SettingsView(settings: settings, navigation: settingsNavigation)
         let window = view.makeWindow { [weak self] in
             guard let self, self.overlayViewModel.context?.sourceAppName == "Preview",
                   self.overlayViewModel.context?.sourceBundleIdentifier == nil else { return }

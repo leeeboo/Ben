@@ -14,7 +14,7 @@ struct ExclusionSettings: View {
                 Label("选择应用…", systemImage: "plus")
             }.buttonStyle(SettingsButtonStyle())
         }
-        Text("在这些应用中选中文字时，Ben 不会显示翻译浮窗。").settingNote()
+        Text("在这些应用中选中文字时，Ben 会跳过所有划词功能。").settingNote()
 
         SettingsCard {
             HStack(spacing: 10) {
