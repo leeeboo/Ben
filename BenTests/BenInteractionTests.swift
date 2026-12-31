@@ -218,6 +218,131 @@ final class BenInteractionTests: XCTestCase {
         model.close()
     }
 
+    func testAllActionCombinationsPersistAndControlMonitoring() {
+        let (settings, defaults, store) = settingsFixture()
+        let catalog = ActionCatalog.all
+        XCTAssertEqual(catalog.map(\.id), ["translate", "opencc.s2t", "opencc.t2s"])
+        XCTAssertEqual(settings.enabledActions.count, 3)
+        var notifications = 0
+        settings.onActionsChanged = { notifications += 1 }
+        for mask in 0..<8 {
+            let expected = catalog.enumerated().compactMap { index, action in
+                mask & (1 << index) != 0 ? action.id : nil
+            }
+            for action in catalog {
+                settings.setAction(action.id, enabled: expected.contains(action.id))
+            }
+            let restored = AppSettings(defaults: defaults, keychain: store)
+            XCTAssertEqual(restored.enabledActions.map(\.id), expected)
+            XCTAssertEqual(restored.shouldMonitorSelection, mask != 0)
+            let model = OverlayViewModel(settings: restored)
+            model.showActionBar(for: context("测试"))
+            XCTAssertEqual(model.actions.map(\.id), expected)
+            XCTAssertEqual(model.mode, mask == 0 ? .hidden : .actionBar)
+            if mask == 0 { XCTAssertNil(model.context) }
+            restored.isEnabled = false
+            XCTAssertFalse(restored.shouldMonitorSelection)
+            XCTAssertEqual(restored.enabledActions.map(\.id), expected)
+            restored.isEnabled = true
+            XCTAssertEqual(restored.shouldMonitorSelection, mask != 0)
+        }
+        XCTAssertGreaterThan(notifications, 0)
+    }
+
+    func testDisabledActionsCannotRunFromOldButtons() {
+        let (settings, _, _) = settingsFixture()
+        let model = OverlayViewModel(settings: settings)
+        model.showActionBar(for: context("头发"))
+        for action in ActionCatalog.all {
+            settings.setAction(action.id, enabled: false)
+            model.executeAction(action)
+            XCTAssertEqual(model.requestNumber, 0)
+        }
+        XCTAssertFalse(settings.shouldMonitorSelection)
+        model.close()
+    }
+
+    func testOpenCCUsesPhrasesAndPreservesFormattingInBothDirections() async throws {
+        let simplified = "  头发发展，干杯！皇后在后来发现了软件。\nBen 🐝\t\0图书馆  "
+        let traditional = "  頭髮發展，乾杯！皇后在後來發現了軟件。\nBen 🐝\t\0圖書館  "
+        let converted = try await ChineseConverter.shared.convert(simplified, to: .traditional)
+        let reversed = try await ChineseConverter.shared.convert(traditional, to: .simplified)
+        XCTAssertEqual(converted, traditional)
+        XCTAssertEqual(reversed, simplified)
+    }
+
+    func testOfflineCardDoesNotNeedCredentialsOrTruncateOrTrimCopy() async throws {
+        let (settings, _, _) = settingsFixture()
+        settings.apiKey = ""
+        settings.model = ""
+        settings.maxInputCharacters = 1000
+        settings.setAction("translate", enabled: false)
+        let model = OverlayViewModel(settings: settings)
+        let text = String(repeating: "  頭髮與發展 📚\n", count: 140)
+        let result = String(repeating: "  头发与发展 📚\n", count: 140)
+        model.showActionBar(for: context(text))
+        model.executeAction(ConvertChineseAction(direction: .simplified))
+        for _ in 0..<150 where model.isStreaming { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(model.mode, .conversion(.simplified))
+        XCTAssertNil(model.errorMessage)
+        XCTAssertTrue(model.canCopy)
+        XCTAssertFalse(model.wasTruncated)
+        XCTAssertEqual(model.translatedText, result)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally(); model.close() }
+        model.copyTranslation(to: board)
+        XCTAssertEqual(board.string(forType: .string), result)
+        model.switchTargetLanguage(.en)
+        XCTAssertEqual(model.mode, .conversion(.simplified))
+    }
+
+    func testCancelledConversionCannotReopenOrReplaceAnotherSelection() async throws {
+        let model = OverlayViewModel(settings: settingsFixture().0)
+        model.showActionBar(for: context("图书馆"))
+        model.executeAction(ConvertChineseAction(direction: .traditional))
+        model.close()
+        model.showActionBar(for: context("第二次"))
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(model.mode, .actionBar)
+        XCTAssertEqual(model.context?.text, "第二次")
+        XCTAssertEqual(model.translatedText, "")
+        XCTAssertFalse(model.isStreaming)
+    }
+
+    func testMultipleActionsFitOneRowAndCollapseToOne() async throws {
+        let (settings, _, _) = settingsFixture()
+        let model = OverlayViewModel(settings: settings)
+        let controller = OverlayController(viewModel: model)
+        defer { model.close() }
+        controller.showActionBar(for: context("测试"))
+        let full = controller.panelFrame.size
+        XCTAssertGreaterThan(full.width, 180)
+        XCTAssertLessThan(full.height, 40)
+        model.close()
+        settings.setAction("translate", enabled: false)
+        settings.setAction("opencc.s2t", enabled: false)
+        try await Task.sleep(for: .milliseconds(50))
+        controller.showActionBar(for: context("測試"))
+        XCTAssertLessThan(controller.panelFrame.width, 105)
+        XCTAssertEqual(controller.panelFrame.height, full.height)
+    }
+
+    func testOpenCCResourcesAndNoticesAreBundled() throws {
+        let bundle = Bundle.main
+        for direction in ChineseScript.allCases {
+            let url = try XCTUnwrap(bundle.url(forResource: direction.rawValue, withExtension: "json", subdirectory: "OpenCC"))
+            let json = try String(contentsOf: url, encoding: .utf8)
+            for match in json.matches(of: /"file"\s*:\s*"([^"]+\.ocd2)"/) {
+                XCTAssertTrue(FileManager.default.fileExists(atPath: url.deletingLastPathComponent().appendingPathComponent(String(match.1)).path))
+            }
+        }
+        let url = try XCTUnwrap(bundle.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "txt"))
+        let notices = try String(contentsOf: url, encoding: .utf8)
+        for phrase in ["OpenCC", "Apache License", "END OF TERMS AND CONDITIONS", "MARISA", "Darts-clone", "RapidJSON", "UNICODE LICENSE"] {
+            XCTAssertTrue(notices.contains(phrase))
+        }
+    }
+
     func testDispatchDoesNotDependOnIdentifier() {
         var received = ""
         let action = TestAction(executionMode: .immediate) { received = $0.text }
@@ -244,6 +369,9 @@ final class BenInteractionTests: XCTestCase {
     func testCardFollowsTextThenStopsGrowingAndKeepsItsAnchor() async throws {
         let (settings, _, _) = settingsFixture()
         settings.apiKey = ""
+        for action in ActionCatalog.all where action is ConvertChineseAction {
+            settings.setAction(action.id, enabled: false)
+        }
         let model = OverlayViewModel(settings: settings)
         let controller = OverlayController(viewModel: model)
         defer { model.close() }

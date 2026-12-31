@@ -43,6 +43,7 @@ final class SettingsWindow: NSWindow {
 
 enum SettingsPage: String, CaseIterable {
     case general = "通用"
+    case actions = "划词功能"
     case translation = "翻译偏好"
     case model = "模型服务"
     case exclusions = "排除应用"
@@ -50,6 +51,7 @@ enum SettingsPage: String, CaseIterable {
     var icon: String {
         switch self {
         case .general: "gearshape"
+        case .actions: "square.grid.2x2"
         case .translation: "character.bubble"
         case .model: "cpu"
         case .exclusions: "rectangle.slash"
@@ -104,6 +106,8 @@ struct SettingsView: View {
                     switch page {
                     case .general:
                         GeneralSettings(settings: settings, trusted: $trusted, pinned: overlay.isPinned, preview: onTestSelectionOverlay)
+                    case .actions:
+                        ActionSettings(settings: settings)
                     case .translation:
                         TranslationSettings(settings: settings)
                     case .model:
@@ -160,9 +164,9 @@ struct SettingsView: View {
 
             Spacer()
             HStack(spacing: 8) {
-                Circle().fill(!settings.isEnabled ? Color.secondary : trusted ? accent : .orange)
+                Circle().fill(!settings.shouldMonitorSelection ? Color.secondary : trusted ? accent : .orange)
                     .frame(width: 7, height: 7)
-                Text(!settings.isEnabled ? "划词已暂停" : trusted ? "划词已开启" : "等待辅助功能授权")
+                Text(settings.enabledActions.isEmpty ? "划词功能已关闭" : !settings.isEnabled ? "划词已暂停" : trusted ? "划词已开启" : "等待辅助功能授权")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
             }
@@ -206,13 +210,13 @@ private struct GeneralSettings: View {
                 Label("预览浮窗", systemImage: "eye")
             }
             .buttonStyle(SettingsButtonStyle())
-            .disabled(pinned)
-            .help(pinned ? "请先取消固定翻译卡片" : "用示例文本在鼠标旁显示翻译按钮")
+            .disabled(pinned || settings.enabledActions.isEmpty)
+            .help(pinned ? "请先取消固定结果卡片" : "用示例文本预览划词功能")
         }
 
         SettingsCard {
-            SettingRow(title: "划词翻译", detail: "在其他应用中选中文字后，显示翻译按钮。") {
-                Toggle("划词翻译", isOn: $settings.isEnabled).labelsHidden()
+            SettingRow(title: "划词总开关", detail: settings.enabledActions.isEmpty ? "请在「划词功能」中至少启用一项。" : "暂停所有划词功能，保留你的功能选择。") {
+                Toggle("划词总开关", isOn: $settings.isEnabled).labelsHidden()
             }
             Divider()
             SettingRow(title: "辅助功能权限", detail: trusted ? "允许 Ben 读取选中的文字。" : "请在系统设置中允许 Ben 读取选区。") {

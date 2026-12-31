@@ -8,46 +8,60 @@ struct OverlayRootView: View {
     var body: some View {
         switch viewModel.mode {
         case .hidden, .actionBar:
-            ActionBarView(viewModel: viewModel)
-        case .translation:
-            TranslationCardView(viewModel: viewModel, onDrag: onDrag)
+            ActionBarView(actions: viewModel.context.map(viewModel.availableActions(for:)) ?? viewModel.actions,
+                          select: viewModel.executeAction)
+        case .translation, .conversion:
+            ResultCardView(viewModel: viewModel, onDrag: onDrag)
         }
     }
 }
 
-private struct ActionBarView: View {
-    let viewModel: OverlayViewModel
+struct ActionBarView: View {
+    let actions: [any SelectionAction]
+    var select: ((any SelectionAction) -> Void)?
 
     var body: some View {
         HStack(spacing: 0) {
-            let actions = viewModel.context.map(viewModel.availableActions(for:)) ?? viewModel.actions
             ForEach(actions, id: \.id) { action in
-                Button {
-                    viewModel.executeAction(action)
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: action.systemImage)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Palette.mint)
-                        Text(action.title)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(height: 34)
+                if action.id != actions.first?.id {
+                    Rectangle().fill(.white.opacity(0.18)).frame(width: 1, height: 15)
                 }
-                .buttonStyle(OverlayButtonStyle(tint: Palette.mint, radius: 17))
+                Button { select?(action) } label: {
+                    HStack(spacing: 6) {
+                        if let conversion = action as? ConvertChineseAction {
+                            Text(conversion.direction.source)
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Palette.mint)
+                            Text(conversion.direction.target)
+                        } else {
+                            Image(systemName: action.systemImage)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Palette.mint)
+                            Text(action.title)
+                        }
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 13)
+                    .frame(height: 34)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(OverlayButtonStyle(tint: .white, radius: 7))
+                .accessibilityLabel(action.title)
+                .help(action.title)
             }
         }
         .fixedSize()
+        .allowsHitTesting(select != nil)
         .background(LinearGradient(colors: [Palette.ink, Color(red: 0.12, green: 0.17, blue: 0.21)],
                                    startPoint: .bottomTrailing, endPoint: .topLeading))
         .clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.8))
+        .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.8).allowsHitTesting(false))
     }
 }
 
-private struct TranslationCardView: View {
+private struct ResultCardView: View {
     let viewModel: OverlayViewModel
     let onDrag: (Bool) -> Void
     @Environment(\.colorScheme) private var scheme
@@ -85,36 +99,22 @@ private struct TranslationCardView: View {
 
     private var header: some View {
         HStack(spacing: 5) {
-            HStack(spacing: 7) {
-                Image(systemName: TranslateAction().systemImage)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(accent)
-                Text(viewModel.detectedSourceLabel)
-                    .font(.system(size: 12, weight: .medium))
-                    .lineLimit(1)
-                Image(systemName: "arrow.right")
-                    .font(.system(size: 10, weight: .medium))
-            }
-            .foregroundStyle(.secondary)
-            .allowsHitTesting(false)
-
-            Button {
-                LanguageMenu.present(for: viewModel)
-            } label: {
-                HStack(spacing: 4) {
-                    Text(viewModel.targetLanguage.displayName)
-                        .font(.system(size: 12, weight: .semibold))
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .bold))
+            if let direction = viewModel.conversion {
+                HStack(spacing: 7) {
+                    Text(direction.source + "体中文")
+                    Image(systemName: "arrow.right").font(.system(size: 10, weight: .medium))
+                    Text(direction.target + "体中文").foregroundStyle(accent)
+                    Text("本地").font(.system(size: 10, weight: .medium))
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(accent.opacity(0.1), in: Capsule())
+                        .foregroundStyle(accent)
                 }
-                .foregroundStyle(accent)
-                .padding(.horizontal, 8)
-                .frame(height: 24)
+                .foregroundStyle(.secondary)
+                .font(.system(size: 12, weight: .medium))
+                .allowsHitTesting(false)
+            } else {
+                translationHeader
             }
-            .fixedSize()
-            .buttonStyle(OverlayButtonStyle(tint: accent, fill: 0.1, radius: 9))
-            .help("切换目标语言")
-            .accessibilityLabel("目标语言，" + viewModel.targetLanguage.displayName)
             Spacer(minLength: 10)
             Button {
                 viewModel.togglePin()
@@ -143,6 +143,39 @@ private struct TranslationCardView: View {
         .padding(.trailing, 9)
         .padding(.top, 9)
         .background { CardDragArea(onDrag: onDrag).frame(maxWidth: .infinity, maxHeight: .infinity) }
+    }
+
+    @ViewBuilder private var translationHeader: some View {
+        HStack(spacing: 7) {
+            Image(systemName: TranslateAction().systemImage)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(accent)
+            Text(viewModel.detectedSourceLabel)
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+            Image(systemName: "arrow.right")
+                .font(.system(size: 10, weight: .medium))
+        }
+        .foregroundStyle(.secondary)
+        .allowsHitTesting(false)
+
+        Button {
+            LanguageMenu.present(for: viewModel)
+        } label: {
+            HStack(spacing: 4) {
+                Text(viewModel.targetLanguage.displayName)
+                    .font(.system(size: 12, weight: .semibold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+            }
+            .foregroundStyle(accent)
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+        }
+        .fixedSize()
+        .buttonStyle(OverlayButtonStyle(tint: accent, fill: 0.1, radius: 9))
+        .help("切换目标语言")
+        .accessibilityLabel("目标语言，" + viewModel.targetLanguage.displayName)
     }
 
     private var source: some View {
@@ -174,10 +207,10 @@ private struct TranslationCardView: View {
             HStack(spacing: 9) {
                 if viewModel.isStreaming {
                     ProgressView().controlSize(.small).tint(accent)
-                    Text(viewModel.isReasoning ? "思考中…" : "正在翻译…")
+                    Text(viewModel.conversion != nil ? "正在转换…" : viewModel.isReasoning ? "思考中…" : "正在翻译…")
                 } else {
                     Image(systemName: "stop.circle")
-                    Text("已停止翻译")
+                    Text(viewModel.conversion == nil ? "已停止翻译" : "已停止转换")
                 }
             }
             .font(.system(size: 14))
@@ -215,6 +248,9 @@ private struct TranslationCardView: View {
                 Text("已截断").font(.caption).foregroundStyle(.orange)
                     .help("仅翻译前 \(viewModel.sourceText.count) 个字符")
             }
+            if viewModel.conversion != nil, viewModel.canCopy, viewModel.sourceText == viewModel.translatedText {
+                Text("无需转换").font(.caption).foregroundStyle(.secondary)
+            }
             Spacer(minLength: 2)
             if viewModel.isStreaming {
                 Button {
@@ -228,26 +264,28 @@ private struct TranslationCardView: View {
                 if viewModel.stoppedWithPartialResult {
                     Text("已停止").font(.caption).foregroundStyle(.secondary)
                 }
-                if viewModel.errorMessage != nil {
+                if viewModel.errorMessage != nil && viewModel.conversion == nil {
                     Button("打开设置") { viewModel.onOpenSettings?() }
                         .buttonStyle(.plain)
                         .foregroundStyle(accent)
                 }
-                Button {
-                    viewModel.retryTranslation()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 13, weight: .medium))
-                        if !viewModel.canCopy { Text("重试") }
+                if viewModel.conversion == nil || !viewModel.canCopy {
+                    Button {
+                        viewModel.retryTranslation()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 13, weight: .medium))
+                            if !viewModel.canCopy { Text("重试") }
+                        }
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 28, minHeight: 28)
+                        .padding(.horizontal, viewModel.canCopy ? 0 : 7)
                     }
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: 28, minHeight: 28)
-                    .padding(.horizontal, viewModel.canCopy ? 0 : 7)
+                    .buttonStyle(OverlayButtonStyle())
+                    .help(viewModel.conversion == nil ? "重新翻译" : "重新转换")
+                    .accessibilityLabel(viewModel.conversion == nil ? "重新翻译" : "重新转换")
                 }
-                .buttonStyle(OverlayButtonStyle())
-                .help("重新翻译")
-                .accessibilityLabel("重新翻译")
                 if viewModel.canCopy {
                     Button {
                         viewModel.copyTranslation()
@@ -261,7 +299,7 @@ private struct TranslationCardView: View {
                         .foregroundStyle(accent)
                     }
                     .buttonStyle(OverlayButtonStyle(tint: accent, fill: 0.12, radius: 9))
-                    .help("复制译文")
+                    .help(viewModel.conversion == nil ? "复制译文" : "复制转换结果")
                 }
             }
         }

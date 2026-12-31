@@ -9,9 +9,10 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
+    SWIFT_INCLUDE_PATHS: '"$(SRCROOT)/build/OpenCC/include"'
     MACOSX_DEPLOYMENT_TARGET: "14.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "2"
     CODE_SIGN_STYLE: Automatic
     CODE_SIGN_IDENTITY: "-"
     ENABLE_HARDENED_RUNTIME: NO
@@ -29,11 +30,20 @@ targets:
         excludes:
           - "Resources/Info.plist"
           - "Resources/Ben.entitlements"
+      - path: build/OpenCC/resources/OpenCC
+        type: folder
+        buildPhase: resources
+      - path: THIRD_PARTY_NOTICES.txt
+        buildPhase: resources
       - path: LICENSE
         buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: Ben
+        LIBRARY_SEARCH_PATHS:
+          - "$(inherited)"
+          - '"$(SRCROOT)/build/OpenCC/lib"'
+        OTHER_LDFLAGS: "$(inherited) -lopencc -lmarisa -lc++"
         PRODUCT_BUNDLE_IDENTIFIER: com.ben.translator
         INFOPLIST_FILE: Ben/Resources/Info.plist
         CODE_SIGN_ENTITLEMENTS: Ben/Resources/Ben.entitlements

@@ -27,7 +27,7 @@ final class AppCoordinator: NSObject {
         setupStatusItem()
         syncMonitoringState()
 
-        if !settings.hasCompletedOnboarding || !AccessibilityPermission.isTrusted {
+        if !settings.hasCompletedOnboarding || (settings.shouldMonitorSelection && !AccessibilityPermission.isTrusted) {
             openOnboarding()
         }
     }
@@ -54,7 +54,7 @@ final class AppCoordinator: NSObject {
         }
 
         selectionMonitor.onSelectionDetected = { [weak self] context in
-            guard let self, self.settings.isEnabled else { return }
+            guard let self, self.settings.shouldMonitorSelection else { return }
             self.overlayController.showActionBar(for: context)
         }
 
@@ -67,13 +67,18 @@ final class AppCoordinator: NSObject {
             self?.openSettings()
         }
 
+        settings.onActionsChanged = { [weak self] in
+            self?.overlayViewModel.close()
+            self?.syncMonitoringState()
+        }
+
         settings.onEnabledChanged = { [weak self] _ in
             self?.syncMonitoringState()
         }
     }
 
     func syncMonitoringState() {
-        if settings.isEnabled {
+        if settings.shouldMonitorSelection {
             selectionMonitor.start()
         } else {
             selectionMonitor.stop()
@@ -98,11 +103,11 @@ final class AppCoordinator: NSObject {
 
     private func updateStatusItemIcon() {
         guard let button = statusItem?.button else { return }
-        button.image = settings.isEnabled
+        button.image = settings.shouldMonitorSelection
             ? NSImage(named: "MenuBarIcon")
             : NSImage(systemSymbolName: "pause.circle", accessibilityDescription: "Ben")
-        button.setAccessibilityLabel(settings.isEnabled ? "Ben" : "Ben，划词已暂停")
-        button.appearsDisabled = !settings.isEnabled
+        button.setAccessibilityLabel(settings.shouldMonitorSelection ? "Ben" : "Ben，划词已暂停")
+        button.appearsDisabled = !settings.shouldMonitorSelection
     }
 
     private func populateMenu(_ menu: NSMenu) {
@@ -114,7 +119,13 @@ final class AppCoordinator: NSObject {
             keyEquivalent: ""
         )
         toggleItem.target = self
-        menu.addItem(toggleItem)
+        if !settings.enabledActions.isEmpty { menu.addItem(toggleItem) }
+        let actions = NSMenuItem(
+            title: settings.enabledActions.isEmpty ? "启用划词功能…" : "管理划词功能…",
+            action: #selector(openActions), keyEquivalent: ""
+        )
+        actions.target = self
+        menu.addItem(actions)
 
         let trusted = AccessibilityPermission.isTrusted
         let permItem = NSMenuItem(
@@ -133,6 +144,7 @@ final class AppCoordinator: NSObject {
             action: #selector(previewOverlayAtCursor),
             keyEquivalent: ""
         )
+        previewItem.isEnabled = !settings.enabledActions.isEmpty
         previewItem.target = self
         menu.addItem(previewItem)
 
@@ -167,7 +179,11 @@ final class AppCoordinator: NSObject {
 
     @objc private func toggleEnabled() {
         settings.isEnabled.toggle()
-        syncMonitoringState()
+    }
+
+    @objc private func openActions() {
+        settingsNavigation.page = .actions
+        openSettings()
     }
 
     @objc private func openAccessibilitySettings() {
@@ -177,7 +193,7 @@ final class AppCoordinator: NSObject {
 
     @objc func previewOverlayAtCursor() {
         let sample = SelectionContext(
-            text: "Non-activating panels allow floating utilities on macOS to present contextual actions without stealing focus from your active document.",
+            text: "图书馆每天早上九点开门。歡迎來到圖書館。",
             selectionBounds: nil,
             anchorPoint: NSEvent.mouseLocation,
             sourceBundleIdentifier: nil,

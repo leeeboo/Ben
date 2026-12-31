@@ -8,6 +8,7 @@ RELEASE_APP := $(DERIVED_DATA)/Build/Products/Release/Ben.app
 .PHONY: generate build release run test clean
 
 generate:
+	./scripts/prepare-opencc.sh
 	xcodegen generate
 
 build: generate

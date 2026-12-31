@@ -9,12 +9,25 @@ final class OverlayViewModel: SelectionActionPresenter {
         case hidden
         case actionBar
         case translation
+        case conversion(ChineseScript)
+
+        var isCard: Bool {
+            switch self {
+            case .translation, .conversion: true
+            case .hidden, .actionBar: false
+            }
+        }
     }
 
     var mode: Mode = .hidden
     var context: SelectionContext?
 
-    // Translation state
+    var conversion: ChineseScript? {
+        if case .conversion(let direction) = mode { return direction }
+        return nil
+    }
+
+    // Both result cards share source, selection, copy and sizing behavior.
     var sourceText: String = ""
     var wasTruncated: Bool = false
     var detectedSourceLabel: String = "自动检测"
@@ -34,7 +47,10 @@ final class OverlayViewModel: SelectionActionPresenter {
         !isStreaming && errorMessage == nil && !translatedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    let actions: [any SelectionAction]
+    private let catalog: [any SelectionAction]
+    var actions: [any SelectionAction] {
+        catalog.filter { settings.isActionEnabled($0.id) }
+    }
 
     private let llmClient = LLMClient()
     private let settings: AppSettings
@@ -46,8 +62,8 @@ final class OverlayViewModel: SelectionActionPresenter {
     var onStreamLayoutRequested: (() -> Void)?
     var onDismissPanel: (() -> Void)?
 
-    init(settings: AppSettings = .shared, actions: [any SelectionAction] = [TranslateAction()]) {
-        self.actions = actions
+    init(settings: AppSettings = .shared, actions: [any SelectionAction] = ActionCatalog.all) {
+        self.catalog = actions
         self.settings = settings
     }
 
@@ -70,13 +86,41 @@ final class OverlayViewModel: SelectionActionPresenter {
     }
 
     func executeAction(_ action: any SelectionAction) {
-        guard mode == .actionBar, let context, action.isAvailable(for: context) else { return }
+        guard mode == .actionBar, let context,
+              let action = availableActions(for: context).first(where: { $0.id == action.id }) else { return }
         action.execute(for: context, presenter: self)
         if action.executionMode == .immediate { close() }
     }
 
     func presentTranslation(for context: SelectionContext) {
         startTranslation(for: context)
+    }
+
+    func presentConversion(for context: SelectionContext, direction: ChineseScript) {
+        cancelStreaming()
+        resetCopyFeedback()
+        requestNumber += 1
+        sourceText = context.text
+        wasTruncated = false
+        stoppedWithPartialResult = false
+        isShortSource = sourceText.count <= 54 && !sourceText.contains("\n")
+        translatedText = ""
+        errorMessage = nil
+        mode = .conversion(direction)
+        isStreaming = true
+        onLayoutChangeRequested?()
+        streamingTask = Task { [weak self] in
+            do {
+                let result = try await ChineseConverter.shared.convert(context.text, to: direction)
+                guard !Task.isCancelled else { return }
+                self?.translatedText = result
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.errorMessage = error.localizedDescription
+            }
+            self?.isStreaming = false
+            self?.onLayoutChangeRequested?()
+        }
     }
 
     func startTranslation(for context: SelectionContext, overrideTargetLanguage: TranslationLanguage? = nil) {
@@ -164,13 +208,17 @@ final class OverlayViewModel: SelectionActionPresenter {
     }
 
     func switchTargetLanguage(_ newTarget: TranslationLanguage) {
-        guard let context, newTarget != targetLanguage else { return }
+        guard mode == .translation, let context, newTarget != targetLanguage else { return }
         startTranslation(for: context, overrideTargetLanguage: newTarget)
     }
 
     func retryTranslation() {
         guard let context else { return }
-        startTranslation(for: context, overrideTargetLanguage: targetLanguage)
+        if let conversion {
+            presentConversion(for: context, direction: conversion)
+        } else if mode == .translation {
+            startTranslation(for: context, overrideTargetLanguage: targetLanguage)
+        }
     }
 
     func toggleSource() {
@@ -187,7 +235,7 @@ final class OverlayViewModel: SelectionActionPresenter {
 
     func copyTranslation(to pasteboard: NSPasteboard = .general) {
         guard canCopy else { return }
-        let text = translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = conversion == nil ? translatedText.trimmingCharacters(in: .whitespacesAndNewlines) : translatedText
         guard !text.isEmpty else { return }
         pasteboard.clearContents()
         guard pasteboard.setString(text, forType: .string) else { return }

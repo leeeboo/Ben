@@ -51,7 +51,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("欢迎使用 Ben")
                     .font(.headline)
-                Text("选中文字，点击浮窗即可翻译。")
+                Text("选中文字，点击浮窗即可翻译或转换简繁。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -74,7 +74,7 @@ struct OnboardingView: View {
             Label("第 1 步：授予「辅助功能」权限", systemImage: "hand.raised.circle.fill")
                 .font(.title3.bold())
 
-            Text("为了在你于浏览器、编辑器、PDF 等任意应用中选中文字时立刻感知并读取选区坐标，Ben 需要 macOS 的「辅助功能」权限。Ben 仅在你主动点击「翻译」时才发送网络请求，绝不会在后台上传剪贴板或键盘记录。")
+            Text("Ben 通过辅助功能读取你在其他应用中选中的文字，并在附近显示操作条。简繁转换在本机完成，点击「翻译」才会把选中文字发给模型。")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -87,7 +87,7 @@ struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(isTrusted ? "已成功获取辅助功能权限" : "等待授权中…")
                         .font(.subheadline.weight(.semibold))
-                    Text(isTrusted ? "可以进入下一步配置大模型 API" : "点击下方按钮，在「系统设置 → 隐私与安全性 → 辅助功能」中打开 Ben")
+                    Text(isTrusted ? "可继续配置翻译，或跳过配置使用本地简繁转换" : "点击下方按钮，在「系统设置 → 隐私与安全性 → 辅助功能」中打开 Ben")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -112,6 +112,7 @@ struct OnboardingView: View {
     private var apiSetupStep: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                Text("只用本地简繁转换可直接跳过，无需配置模型。").settingNote()
                 ModelSettings(settings: settings, compact: true)
             }
         }
@@ -123,7 +124,7 @@ struct OnboardingView: View {
                 .font(.title3.bold())
                 .foregroundStyle(.green)
 
-            Text("现在你可以在 Safari、Chrome、VS Code、备忘录、PDF 等任意应用中拖拽或双击选中文字，Ben 会自动在选区上方弹出悬浮「翻译」条。")
+            Text("现在你可以在 Safari、Chrome、VS Code、备忘录、PDF 等任意应用中拖拽或双击选中文字，Ben 会显示已启用的划词功能。可在「划词功能」中分别开关。")
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
@@ -132,7 +133,7 @@ struct OnboardingView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
 
-                Text("Non-activating panels allow floating utilities on macOS to present contextual actions without stealing focus from your active document.")
+                Text("图书馆每天早上九点开门。歡迎來到圖書館。")
                     .font(.system(size: 13))
                     .textSelection(.enabled)
                     .padding(10)
@@ -141,9 +142,10 @@ struct OnboardingView: View {
             }
 
             HStack {
-                Button("立即预览悬浮条与翻译卡片") {
+                Button("预览划词浮窗") {
                     onPreviewOverlay()
                 }
+                .disabled(settings.enabledActions.isEmpty)
                 Spacer()
             }
 

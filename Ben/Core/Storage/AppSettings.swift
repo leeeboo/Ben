@@ -189,6 +189,7 @@ final class AppSettings {
 
     private enum Keys {
         static let legacyScope = "ben.legacyCredentialScope"
+        static let disabledActionIDs = "ben.disabledActionIDs"
         static let isEnabled = "ben.isEnabled"
         static let enablePasteboardFallback = "ben.enablePasteboardFallback"
         static let providerPreset = "ben.providerPreset"
@@ -213,6 +214,31 @@ final class AppSettings {
     ]
 
     var onEnabledChanged: ((Bool) -> Void)?
+
+    var onActionsChanged: (() -> Void)?
+    private var disabledActionIDs: Set<String> {
+        didSet {
+            defaults.set(disabledActionIDs.sorted(), forKey: Keys.disabledActionIDs)
+            onActionsChanged?()
+        }
+    }
+
+    func isActionEnabled(_ id: String) -> Bool { !disabledActionIDs.contains(id) }
+
+    func setAction(_ id: String, enabled: Bool) {
+        guard isActionEnabled(id) != enabled else { return }
+        if enabled {
+            disabledActionIDs.remove(id)
+        } else {
+            disabledActionIDs.insert(id)
+        }
+    }
+
+    var enabledActions: [any SelectionAction] {
+        ActionCatalog.all.filter { isActionEnabled($0.id) }
+    }
+
+    var shouldMonitorSelection: Bool { isEnabled && !enabledActions.isEmpty }
 
     var isEnabled: Bool {
         didSet {
@@ -327,6 +353,7 @@ final class AppSettings {
     init(defaults: UserDefaults = .standard, keychain: any APIKeyStore = KeychainStore.shared) {
         self.defaults = defaults
         self.keychain = keychain
+        self.disabledActionIDs = Set(defaults.stringArray(forKey: Keys.disabledActionIDs) ?? [])
         self.isEnabled = defaults.object(forKey: Keys.isEnabled) as? Bool ?? true
         self.enablePasteboardFallback = defaults.object(forKey: Keys.enablePasteboardFallback) as? Bool ?? true
 

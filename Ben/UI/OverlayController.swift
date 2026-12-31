@@ -82,7 +82,7 @@ final class OverlayController {
             return
         case .actionBar:
             viewModel.close()
-        case .translation:
+        case .translation, .conversion:
             switch reason {
             case .outsideClick, .appSwitched:
                 if !viewModel.isPinned { viewModel.close() }
@@ -104,8 +104,8 @@ final class OverlayController {
         }
 
         guard !isDragging else { return }
-        let card = viewModel.mode == .translation
-        let resizing = card && presentedMode == .translation && panel.isVisible
+        let card = viewModel.mode.isCard
+        let resizing = card && presentedMode.isCard && panel.isVisible
         panel.allowsKeyWindow = card
         let visible = hasUserDraggedCurrentCard ? (panel.screen?.visibleFrame ?? PanelPositioner.screenVisibleFrame(for: panel.frame.origin))
             : PanelPositioner.screenVisibleFrame(for: context.anchorPoint)

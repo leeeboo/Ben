@@ -10,10 +10,11 @@ public enum SelectionActionExecutionMode: Sendable {
 @MainActor
 public protocol SelectionActionPresenter: AnyObject {
     func presentTranslation(for context: SelectionContext)
+    func presentConversion(for context: SelectionContext, direction: ChineseScript)
 }
 
 /// Extensible action contract for the floating Action Bar.
-/// MVP ships with `TranslateAction`; future text actions can be added by conforming to this protocol.
+/// Register each action once in ActionCatalog for both preferences and the bar.
 public protocol SelectionAction: Identifiable, Sendable {
     var id: String { get }
     var title: String { get }
@@ -45,4 +46,33 @@ public struct TranslateAction: SelectionAction {
     public func execute(for context: SelectionContext, presenter: any SelectionActionPresenter) {
         presenter.presentTranslation(for: context)
     }
+}
+
+public enum ChineseScript: String, Sendable, CaseIterable {
+    case traditional = "s2t"
+    case simplified = "t2s"
+
+    var source: String { self == .traditional ? "简" : "繁" }
+    var target: String { self == .traditional ? "繁" : "简" }
+}
+
+struct ConvertChineseAction: SelectionAction {
+    let direction: ChineseScript
+    var id: String { "opencc." + direction.rawValue }
+    var title: String { "\(direction.source)体转\(direction.target)体" }
+    var systemImage: String { "character.zh" }
+    let executionMode: SelectionActionExecutionMode = .inlinePopover
+
+    @MainActor
+    func execute(for context: SelectionContext, presenter: any SelectionActionPresenter) {
+        presenter.presentConversion(for: context, direction: direction)
+    }
+}
+
+enum ActionCatalog {
+    static let all: [any SelectionAction] = [
+        TranslateAction(),
+        ConvertChineseAction(direction: .traditional),
+        ConvertChineseAction(direction: .simplified)
+    ]
 }
