@@ -1,0 +1,28 @@
+# Generated projects, build products, and local IDE state
+.DS_Store
+/build/
+/Ben.xcodeproj/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcresult/
+*.dSYM/
+*.app/
+*.dmg
+*.pkg
+
+# Local development and signing material
+.env
+.env.*
+*.local.xcconfig
+*.p12
+*.p8
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+*.log
+
+# Local research notes and design drafts
+/docs/PRD.md
+/docs/research-report.md

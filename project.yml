@@ -1,0 +1,90 @@
+name: Ben
+options:
+  bundleIdPrefix: com.ben
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "-"
+    ENABLE_HARDENED_RUNTIME: NO
+    SWIFT_STRICT_CONCURRENCY: complete
+  configs:
+    Debug:
+      ENABLE_TESTABILITY: YES
+
+targets:
+  Ben:
+    type: application
+    platform: macOS
+    sources:
+      - path: Ben
+        excludes:
+          - "Resources/Info.plist"
+          - "Resources/Ben.entitlements"
+      - path: LICENSE
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: Ben
+        PRODUCT_BUNDLE_IDENTIFIER: com.ben.translator
+        INFOPLIST_FILE: Ben/Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Ben/Resources/Ben.entitlements
+        COMBINE_HIDPI_IMAGES: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+    info:
+      path: Ben/Resources/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: zh_CN
+        CFBundleDisplayName: Ben
+        CFBundleExecutable: "$(EXECUTABLE_NAME)"
+        CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)"
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundleName: Ben
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSApplicationCategoryType: public.app-category.utilities
+        LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
+        LSUIElement: true
+        NSHumanReadableCopyright: "Copyright © 2026 Albert."
+        NSPrincipalClass: NSApplication
+        NSSupportsAutomaticTermination: false
+        NSSupportsSuddenTermination: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+
+  BenTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: BenTests
+    dependencies:
+      - target: Ben
+    settings:
+      base:
+        PRODUCT_NAME: BenTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.ben.translator.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Ben.app/Contents/MacOS/Ben"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  Ben:
+    build:
+      targets:
+        Ben: all
+        BenTests: [test]
+    test:
+      targets:
+        - BenTests

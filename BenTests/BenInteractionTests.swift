@@ -1,0 +1,387 @@
+import AppKit
+import XCTest
+@testable import Ben
+
+private final class MemoryKeychain: APIKeyStore {
+    var values = ["default_api_key": "original"]
+    func saveAPIKey(_ apiKey: String, account: String) throws { values[account] = apiKey }
+    func loadAPIKey(account: String) -> String { values[account] ?? "" }
+}
+
+private struct TestAction: SelectionAction {
+    let id = "another-action"
+    let title = "Test"
+    let systemImage = "doc"
+    let executionMode: SelectionActionExecutionMode
+    let handler: @MainActor @Sendable (SelectionContext) -> Void
+
+    @MainActor func execute(for context: SelectionContext, presenter: any SelectionActionPresenter) {
+        handler(context)
+    }
+}
+
+@MainActor
+final class BenInteractionTests: XCTestCase {
+    private func settingsFixture() -> (AppSettings, UserDefaults, MemoryKeychain) {
+        let name = "BenTests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.set("example-model", forKey: "ben.model")
+        let store = MemoryKeychain()
+        addTeardownBlock { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
+        return (AppSettings(defaults: defaults, keychain: store), defaults, store)
+    }
+
+    func testLanguageSwapPersistsAndChangesTranslationDirection() {
+        let (settings, defaults, store) = settingsFixture()
+        settings.swapLanguages()
+        let restored = AppSettings(defaults: defaults, keychain: store)
+        XCTAssertEqual(restored.primaryLanguage, .en)
+        XCTAssertEqual(restored.secondaryLanguage, .zhHans)
+        let target = LanguageDetector.detectAndResolveTarget(
+            for: "The weather is beautiful today.",
+            primary: restored.primaryLanguage, secondary: restored.secondaryLanguage
+        )
+        XCTAssertEqual(target.targetLanguage, .zhHans)
+        restored.swapLanguages()
+        XCTAssertEqual(restored.primaryLanguage, .zhHans)
+        XCTAssertEqual(restored.secondaryLanguage, .en)
+    }
+
+    func testModelPickerReusesCacheAndRefreshDoesNotChangeSelection() async {
+        let (settings, _, _) = settingsFixture()
+        let loader = ModelListLoader()
+        let item = LLMModelInfo(id: "other", supportsReasoningEffort: false, supportedReasoningEfforts: [.auto])
+        var requests = 0
+        for refresh in [false, false, true] {
+            await loader.load(settings: settings, refresh: refresh) { _, _ in
+                requests += 1
+                return [item]
+            }
+        }
+        XCTAssertEqual(requests, 2)
+        XCTAssertEqual(settings.availableModels, [item])
+        XCTAssertEqual(settings.model, "example-model")
+        XCTAssertNil(loader.error)
+        XCTAssertFalse(loader.loading)
+    }
+
+    func testRefreshFailureAndEmptyResponseKeepLastUsableModels() async {
+        let (settings, _, _) = settingsFixture()
+        let loader = ModelListLoader()
+        let item = LLMModelInfo(id: "cached", supportsReasoningEffort: false, supportedReasoningEfforts: [.auto])
+        settings.availableModels = [item]
+        await loader.load(settings: settings, refresh: true) { _, _ in
+            throw LLMClientError.httpError(statusCode: 503, message: "raw server response")
+        }
+        XCTAssertTrue(loader.error?.contains("503") == true)
+        XCTAssertFalse(loader.error?.contains("raw server response") == true)
+        XCTAssertEqual(settings.availableModels, [item])
+        await loader.load(settings: settings, refresh: true) { _, _ in [] }
+        XCTAssertNotNil(loader.error)
+        XCTAssertEqual(settings.availableModels, [item])
+        XCTAssertEqual(settings.model, "example-model")
+    }
+
+    func testModelListIgnoresPreviousCredentialsAndSupportsLocalServices() async {
+        let (settings, _, _) = settingsFixture()
+        let loader = ModelListLoader()
+        let item = LLMModelInfo(id: "private", supportsReasoningEffort: false, supportedReasoningEfforts: [.auto])
+        await loader.load(settings: settings, refresh: false) { _, _ in
+            settings.apiKey = "another"
+            return [item]
+        }
+        XCTAssertTrue(settings.availableModels.isEmpty)
+        settings.apiKey = ""
+        await loader.load(settings: settings, refresh: false) { _, _ in
+            XCTFail("Missing required credential")
+            return []
+        }
+        XCTAssertNotNil(loader.error)
+        settings.applyPreset(.ollama)
+        await loader.load(settings: settings, refresh: false) { url, key in
+            XCTAssertEqual(url, LLMProviderPreset.ollama.defaultBaseURL)
+            XCTAssertTrue(key.isEmpty)
+            return [item]
+        }
+        XCTAssertNil(loader.error)
+        XCTAssertEqual(settings.availableModels, [item])
+    }
+
+    func testUpdatingKeyInvalidatesModelListOnlyOnChange() {
+        let (settings, _, _) = settingsFixture()
+        let item = LLMModelInfo(id: "test", supportsReasoningEffort: false, supportedReasoningEfforts: [.auto])
+        settings.availableModels = [item]
+        settings.apiKey = "original"
+        XCTAssertEqual(settings.availableModels, [item])
+        settings.apiKey = "new"
+        XCTAssertTrue(settings.availableModels.isEmpty)
+        settings.availableModels = [item]
+        settings.apiKey = ""
+        XCTAssertTrue(settings.availableModels.isEmpty)
+        XCTAssertFalse(settings.isAPIConfigured)
+    }
+
+    func testCredentialIsolationAndLegacyBindingAcrossLaunch() {
+        let (settings, defaults, store) = settingsFixture()
+        XCTAssertEqual(settings.currentLLMConfig().apiKey, "original")
+        settings.applyPreset(.deepSeek)
+        XCTAssertEqual(settings.apiKey, "")
+        XCTAssertFalse(settings.isAPIConfigured)
+        settings.apiKey = "second"
+        let relaunched = AppSettings(defaults: defaults, keychain: store)
+        XCTAssertEqual(relaunched.apiKey, "second")
+        relaunched.applyPreset(.ollama)
+        XCTAssertTrue(relaunched.isAPIConfigured)
+        XCTAssertEqual(relaunched.currentLLMConfig().apiKey, "")
+        relaunched.applyPreset(.openAI)
+        XCTAssertEqual(relaunched.apiKey, "original")
+        relaunched.applyPreset(.custom)
+        XCTAssertEqual(relaunched.apiKey, "")
+    }
+
+    func testCustomEndpointDoesNotInheritUnscopedLegacyKey() {
+        let (_, defaults, store) = settingsFixture()
+        defaults.removeObject(forKey: "ben.legacyCredentialScope")
+        defaults.set("https://other.example/v1", forKey: "ben.baseURL")
+        let settings = AppSettings(defaults: defaults, keychain: store)
+        XCTAssertEqual(settings.apiKey, "")
+        settings.applyPreset(.openAI)
+        XCTAssertEqual(settings.apiKey, "")
+        XCTAssertEqual(store.values["default_api_key"], "original")
+    }
+
+    func testEndpointIsolation() {
+        let (settings, _, _) = settingsFixture()
+        settings.baseURL = "https://API.OPENAI.COM/v1/"
+        XCTAssertEqual(settings.apiKey, "original")
+        for url in ["http://api.openai.com/v1", "https://api.openai.com:444/v1",
+                    "https://api.openai.com/b", "https://example.net/v1", "https://api.openai.com@other.test/v1", "bad"] {
+            settings.baseURL = url
+            XCTAssertEqual(settings.currentLLMConfig().apiKey, "")
+            XCTAssertFalse(settings.isAPIConfigured)
+        }
+        settings.baseURL = LLMProviderPreset.openAI.defaultBaseURL
+        XCTAssertEqual(settings.apiKey, "original")
+    }
+
+    private func context(_ text: String) -> SelectionContext {
+        SelectionContext(text: text, selectionBounds: nil, anchorPoint: .zero,
+                         sourceBundleIdentifier: nil, sourceAppName: nil, extractionMethod: .accessibility)
+    }
+
+    func testCoexistencePlacesActionBarOppositeOrBeyondPopClip() {
+        let screen = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let size = CGSize(width: 86, height: 37)
+        for y: CGFloat in [20, 300, 580] {
+            for side: PreferredPopupSide in [.above, .below] {
+                let sample = SelectionContext(text: "test", selectionBounds: nil, anchorPoint: CGPoint(x: 400, y: y),
+                                              preferredSide: side, sourceBundleIdentifier: nil, sourceAppName: nil,
+                                              extractionMethod: .accessibility)
+                let normal = PanelPositioner.popupOrigin(for: sample, panelSize: size, visibleFrame: screen, sharingPointer: false)
+                let shared = PanelPositioner.popupOrigin(for: sample, panelSize: size, visibleFrame: screen, sharingPointer: true)
+                XCTAssertGreaterThan(abs(normal.y - shared.y), size.height)
+                XCTAssertTrue(screen.contains(CGRect(origin: shared, size: size)))
+            }
+        }
+    }
+
+    func testPinnedTranslationSurvivesSelectionAndClosesOnEscape() {
+        let model = OverlayViewModel(settings: settingsFixture().0)
+        let controller = OverlayController(viewModel: model)
+        model.showActionBar(for: context("first"))
+        model.mode = .translation
+        model.translatedText = "一"
+        model.togglePin()
+        controller.handleDismiss(.outsideClick)
+        controller.handleDismiss(.appSwitched)
+        controller.showActionBar(for: context("second"))
+        XCTAssertTrue(model.isPinned)
+        XCTAssertEqual(model.context?.text, "first")
+        XCTAssertEqual(model.translatedText, "一")
+        controller.handleDismiss(.keyPress(isEscape: true))
+        XCTAssertEqual(model.mode, .hidden)
+        XCTAssertNil(model.context)
+        controller.showActionBar(for: context("second"))
+        XCTAssertEqual(model.context?.text, "second")
+        model.close()
+    }
+
+    func testDispatchDoesNotDependOnIdentifier() {
+        var received = ""
+        let action = TestAction(executionMode: .immediate) { received = $0.text }
+        let model = OverlayViewModel(settings: settingsFixture().0, actions: [action])
+        model.showActionBar(for: context("input"))
+        model.executeAction(action)
+        XCTAssertEqual(received, "input")
+        XCTAssertEqual(model.mode, .hidden)
+        model.showActionBar(for: context(" "))
+        XCTAssertEqual(model.mode, .hidden)
+    }
+
+    func testTranslateActionUsesPresenter() {
+        let (settings, _, _) = settingsFixture()
+        settings.apiKey = ""
+        let model = OverlayViewModel(settings: settings)
+        model.showActionBar(for: context("Hello"))
+        model.executeAction(TranslateAction())
+        XCTAssertEqual(model.mode, .translation)
+        XCTAssertEqual(model.sourceText, "Hello")
+        XCTAssertNotNil(model.errorMessage)
+    }
+
+    func testCardFollowsTextThenStopsGrowingAndKeepsItsAnchor() async throws {
+        let (settings, _, _) = settingsFixture()
+        settings.apiKey = ""
+        let model = OverlayViewModel(settings: settings)
+        let controller = OverlayController(viewModel: model)
+        defer { model.close() }
+        let screen = try XCTUnwrap(NSScreen.main).visibleFrame
+        let anchor = CGPoint(x: screen.midX, y: screen.maxY - 100)
+        let selection = SelectionContext(text: "The weather is beautiful today.", selectionBounds: nil,
+                                         anchorPoint: anchor, preferredSide: .below, sourceBundleIdentifier: nil,
+                                         sourceAppName: nil, extractionMethod: .accessibility)
+        controller.showActionBar(for: selection)
+        XCTAssertLessThan(controller.panelFrame.width, 120)
+        model.executeAction(TranslateAction())
+        model.errorMessage = nil
+        model.translatedText = "今天天气真好。"
+        try await Task.sleep(for: .milliseconds(90))
+        let short = controller.panelFrame
+        XCTAssertEqual(short.width, 332)
+        XCTAssertLessThan(short.height, 150)
+        XCTAssertGreaterThan(short.height, 100)
+        model.toggleSource()
+        try await Task.sleep(for: .milliseconds(90))
+        let expanded = controller.panelFrame
+        XCTAssertGreaterThan(expanded.height, short.height)
+        XCTAssertEqual(expanded.maxY, short.maxY)
+        model.translatedText = String(repeating: "第一行，第二行。\n", count: 150)
+        model.onStreamLayoutRequested?()
+        try await Task.sleep(for: .milliseconds(120))
+        let long = controller.panelFrame
+        XCTAssertGreaterThan(long.height, expanded.height)
+        XCTAssertLessThanOrEqual(long.height, 500)
+        XCTAssertTrue(screen.contains(long))
+        model.onStreamLayoutRequested?()
+        model.close()
+        try await Task.sleep(for: .milliseconds(85))
+        XCTAssertFalse(controller.isVisible)
+    }
+
+    func testResizeKeepsMovedCardHeaderOnItsDisplay() {
+        let screen = CGRect(x: -1200, y: -400, width: 1200, height: 800)
+        let old = CGRect(x: -600, y: 25, width: 332, height: 125)
+        let size = CGSize(width: 332, height: 350)
+        let origin = PanelPositioner.resizedCardOrigin(previous: old, newSize: size, anchor: .zero,
+                                                        visible: screen, moved: true)
+        XCTAssertEqual(origin.x, old.minX)
+        XCTAssertEqual(origin.y + size.height, old.maxY)
+        let above = PanelPositioner.resizedCardOrigin(previous: old, newSize: size, anchor: .zero,
+                                                       visible: screen, moved: false)
+        XCTAssertEqual(above.y, old.minY)
+        let outside = old.offsetBy(dx: 420, dy: -300)
+        let clamped = PanelPositioner.resizedCardOrigin(previous: outside, newSize: size, anchor: .zero,
+                                                         visible: screen, moved: true)
+        XCTAssertTrue(screen.insetBy(dx: 12, dy: 12).contains(CGRect(origin: clamped, size: size)))
+    }
+
+    func testPartialTranslationAndCopyFeedbackBelongToOneRequest() {
+        let (settings, _, _) = settingsFixture()
+        settings.apiKey = ""
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let model = OverlayViewModel(settings: settings)
+        model.showActionBar(for: context("Example"))
+        model.executeAction(TranslateAction())
+        model.errorMessage = nil
+        model.isStreaming = true
+        model.translatedText = "示例"
+        XCTAssertFalse(model.canCopy)
+        model.stopStreaming()
+        XCTAssertTrue(model.stoppedWithPartialResult)
+        XCTAssertTrue(model.canCopy)
+        model.copyTranslation(to: board)
+        XCTAssertEqual(board.string(forType: .string), "示例")
+        XCTAssertTrue(model.showCopiedFeedback)
+        let number = model.requestNumber
+        model.switchTargetLanguage(model.targetLanguage)
+        XCTAssertEqual(number, model.requestNumber)
+        model.retryTranslation()
+        XCTAssertFalse(model.stoppedWithPartialResult)
+        XCTAssertFalse(model.showCopiedFeedback)
+        XCTAssertFalse(model.canCopy)
+        XCTAssertEqual(number + 1, model.requestNumber)
+    }
+
+    func testStoppingBeforeFirstTokenKeepsRetryAndHidesCopy() {
+        let model = OverlayViewModel(settings: settingsFixture().0)
+        model.showActionBar(for: context("Hello"))
+        model.mode = .translation
+        model.isStreaming = true
+        model.isReasoning = true
+        model.stopStreaming()
+        XCTAssertEqual(model.mode, .translation)
+        XCTAssertNotNil(model.context)
+        XCTAssertFalse(model.isReasoning)
+        XCTAssertFalse(model.canCopy)
+        XCTAssertFalse(model.stoppedWithPartialResult)
+    }
+
+    func testFallbackRestoresMultipleTypesOnlyAfterOneCopy() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        board.setString("prior", forType: .string)
+        board.setData(Data([1,2,3]), forType: .png)
+        let output = await PasteboardFallback().copyText(on: board, maxFetchPolls: 2, isCurrent: { true }) {
+            board.clearContents()
+            board.setString("selected", forType: .string)
+        }
+        XCTAssertEqual(output, "selected")
+        XCTAssertEqual(board.string(forType: .string), "prior")
+        XCTAssertEqual(board.data(forType: .png), Data([1,2,3]))
+    }
+
+    func testFallbackNeverRestoresOverNewerCopy() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        board.setString("prior", forType: .string)
+        let output = await PasteboardFallback().copyText(on: board, maxFetchPolls: 2, isCurrent: { true }) {
+            for value in ["selected", "newer"] {
+                board.clearContents()
+                board.setString(value, forType: .string)
+            }
+        }
+        XCTAssertNil(output)
+        XCTAssertEqual(board.string(forType: .string), "newer")
+    }
+
+    func testCancelledFallbackLeavesUserCopyUntouched() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        board.setString("prior", forType: .string)
+        let task = Task {
+            await PasteboardFallback().copyText(on: board, maxFetchPolls: 2, isCurrent: { true }) {
+                board.clearContents()
+                board.setString("user", forType: .string)
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        let output = await task.value
+        XCTAssertNil(output)
+        XCTAssertEqual(board.string(forType: .string), "user")
+    }
+
+    func testFallbackTimeoutDoesNotRewriteClipboard() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        board.setString("prior", forType: .string)
+        let before = board.changeCount
+        let result = await PasteboardFallback().copyText(on: board, maxFetchPolls: 1, isCurrent: { true }) {}
+        XCTAssertNil(result)
+        XCTAssertEqual(board.changeCount, before)
+    }
+}
