@@ -98,15 +98,10 @@ final class AppCoordinator: NSObject {
 
     private func updateStatusItemIcon() {
         guard let button = statusItem?.button else { return }
-        let symbolName: String
-        if #available(macOS 15.0, *) {
-            symbolName = settings.isEnabled ? "translate" : "pause.circle"
-        } else {
-            symbolName = settings.isEnabled ? "globe" : "pause.circle"
-        }
-        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Ben")
-        image?.isTemplate = true
-        button.image = image
+        button.image = settings.isEnabled
+            ? NSImage(named: "MenuBarIcon")
+            : NSImage(systemSymbolName: "pause.circle", accessibilityDescription: "Ben")
+        button.setAccessibilityLabel(settings.isEnabled ? "Ben" : "Ben，划词已暂停")
         button.appearsDisabled = !settings.isEnabled
     }
 

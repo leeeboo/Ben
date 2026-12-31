@@ -132,12 +132,7 @@ struct SettingsView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 10) {
-                Image(systemName: TranslateAction().systemImage)
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Palette.mint)
-                    .frame(width: 36, height: 36)
-                    .background(Palette.ink, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.12)))
+                BenAppIcon()
                 Text("Ben").font(.system(size: 21, weight: .bold, design: .rounded))
             }
             .padding(.leading, 9)

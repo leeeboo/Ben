@@ -22,6 +22,18 @@ private struct TestAction: SelectionAction {
 
 @MainActor
 final class BenInteractionTests: XCTestCase {
+    func testAppAndMenuIconsAreBundled() throws {
+        let bundle = Bundle.main
+        XCTAssertEqual(bundle.object(forInfoDictionaryKey: "CFBundleIconName") as? String, "AppIcon")
+        let url = try XCTUnwrap(bundle.url(forResource: "AppIcon", withExtension: "icns"))
+        let appIcon = try XCTUnwrap(NSImage(contentsOf: url))
+        XCTAssertTrue(appIcon.isValid)
+
+        let menuIcon = try XCTUnwrap(NSImage(named: "MenuBarIcon"))
+        XCTAssertTrue(menuIcon.isTemplate)
+        XCTAssertEqual(menuIcon.size, NSSize(width: 18, height: 18))
+    }
+
     private func settingsFixture() -> (AppSettings, UserDefaults, MemoryKeychain) {
         let name = "BenTests." + UUID().uuidString
         let defaults = UserDefaults(suiteName: name)!

@@ -1,4 +1,17 @@
+import AppKit
 import SwiftUI
+
+/// Reuse the installed application icon, including the system's icon treatment.
+struct BenAppIcon: View {
+    var body: some View {
+        Image(nsImage: NSApplication.shared.applicationIconImage)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: 44, height: 44)
+            .frame(width: 36, height: 36)
+            .accessibilityHidden(true)
+    }
+}
 
 enum Palette {
     static let mint = Color(red: 0.45, green: 0.93, blue: 0.81)

@@ -46,9 +46,7 @@ struct OnboardingView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image(systemName: TranslateAction().systemImage)
-                .font(.system(size: 26))
-                .foregroundStyle(Palette.accent(scheme))
+            BenAppIcon()
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("欢迎使用 Ben")
