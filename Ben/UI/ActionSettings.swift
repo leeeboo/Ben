@@ -15,16 +15,11 @@ struct ActionSettings: View {
             ForEach(ActionCatalog.all, id: \.id) { action in
                 if action.id != ActionCatalog.all.first?.id { Divider().padding(.leading, 43) }
                 HStack(spacing: 12) {
-                    Group {
-                        if let conversion = action as? ConvertChineseAction {
-                            Text(conversion.direction.target).font(.system(size: 16, weight: .semibold))
-                        } else {
-                            Image(systemName: action.systemImage).font(.system(size: 16))
-                        }
-                    }
-                    .frame(width: 31, height: 31)
-                    .foregroundStyle(Palette.accent(scheme))
-                    .background(Palette.accent(scheme).opacity(0.11), in: RoundedRectangle(cornerRadius: 9))
+                    Image(systemName: action.systemImage)
+                        .font(.system(size: 16, weight: .medium))
+                        .frame(width: 31, height: 31)
+                        .foregroundStyle(Palette.accent(scheme))
+                        .background(Palette.accent(scheme).opacity(0.11), in: RoundedRectangle(cornerRadius: 9))
                     SettingRow(title: action.title, detail: detail(action)) {
                         Toggle(action.title, isOn: Binding(
                             get: { settings.isActionEnabled(action.id) },
@@ -64,8 +59,8 @@ struct ActionSettings: View {
     }
 
     private func detail(_ action: any SelectionAction) -> String {
-        if let conversion = action as? ConvertChineseAction {
-            return conversion.direction == .traditional ? "头发与发展 → 頭髮與發展" : "圖書館與閱讀 → 图书馆与阅读"
+        if action is ConvertChineseAction {
+            return "选区含汉字时显示，自动判断简繁转换方向。"
         }
         return "点击后将选中文字发送给设置中的翻译模型。"
     }

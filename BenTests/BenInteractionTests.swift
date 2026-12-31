@@ -221,11 +221,11 @@ final class BenInteractionTests: XCTestCase {
     func testAllActionCombinationsPersistAndControlMonitoring() {
         let (settings, defaults, store) = settingsFixture()
         let catalog = ActionCatalog.all
-        XCTAssertEqual(catalog.map(\.id), ["translate", "opencc.s2t", "opencc.t2s"])
-        XCTAssertEqual(settings.enabledActions.count, 3)
+        XCTAssertEqual(catalog.map(\.id), ["translate", "opencc"])
+        XCTAssertEqual(settings.enabledActions.count, 2)
         var notifications = 0
         settings.onActionsChanged = { notifications += 1 }
-        for mask in 0..<8 {
+        for mask in 0..<(1 << catalog.count) {
             let expected = catalog.enumerated().compactMap { index, action in
                 mask & (1 << index) != 0 ? action.id : nil
             }
@@ -247,6 +247,54 @@ final class BenInteractionTests: XCTestCase {
             XCTAssertEqual(restored.shouldMonitorSelection, mask != 0)
         }
         XCTAssertGreaterThan(notifications, 0)
+    }
+
+    func testLegacyConversionTogglesMergeAndStayDisabledIfBothWereOff() {
+        let (_, defaults, store) = settingsFixture()
+        for old in [[], ["opencc.s2t"], ["opencc.t2s"], ["opencc.t2s", "opencc.s2t"]] {
+            defaults.set(old + ["translate", "unknown"], forKey: "ben.disabledActionIDs")
+            let settings = AppSettings(defaults: defaults, keychain: store)
+            XCTAssertEqual(settings.enabledActions.map(\.id), old.count == 2 ? [] : ["opencc"])
+            XCTAssertEqual(settings.shouldMonitorSelection, old.count < 2)
+            XCTAssertFalse(settings.isActionEnabled("unknown"))
+            settings.setAction("opencc", enabled: true)
+            XCTAssertEqual(AppSettings(defaults: defaults, keychain: store).enabledActions.map(\.id), ["opencc"])
+        }
+    }
+
+    func testConversionVisibilityDependsOnHanInSelection() {
+        let (settings, _, _) = settingsFixture()
+        let model = OverlayViewModel(settings: settings)
+        for text in ["Hello", "42.0 🐝", "「」，。！？", "こんにちは", "한글", "Bonjour 🌎"] {
+            XCTAssertEqual(model.availableActions(for: context(text)).map(\.id), ["translate"], text)
+        }
+        for text in ["中文", "繁體", "a single 字 in a long sentence", "𠀋", "車", "〇"] {
+            XCTAssertEqual(model.availableActions(for: context(text)).map(\.id), ["translate", "opencc"], text)
+        }
+        model.showActionBar(for: context("library"))
+        model.executeAction(ConvertChineseAction())
+        XCTAssertEqual(model.requestNumber, 0)
+        settings.setAction("translate", enabled: false)
+        model.showActionBar(for: context("文字"))
+        XCTAssertEqual(model.mode, .actionBar)
+        model.showActionBar(for: context("library"))
+        XCTAssertEqual(model.mode, .hidden)
+        XCTAssertNil(model.context)
+    }
+
+    func testAutomaticDirectionUsesOpenCCForShortAndMixedSelections() async throws {
+        let cases: [(String, String, ChineseScript?)] = [
+            ("书", "書", .traditional), ("書", "书", .simplified),
+            ("理发师发现，头发已经长了。", "理髮師發現，頭髮已經長了。", .traditional),
+            ("  Ben 2.0 · 圖書館\n📚 ", "  Ben 2.0 · 图书馆\n📚 ", .simplified),
+            ("简体字與书", "簡體字與書", .traditional), ("簡體字与書", "简体字与书", .simplified),
+            ("书與", "書與", .traditional), ("中文", "中文", nil)
+        ]
+        for (input, expected, target) in cases {
+            let converted = try await ChineseConverter.shared.convertAutomatically(input)
+            XCTAssertEqual(converted.target, target, input)
+            XCTAssertEqual(converted.text, expected, input)
+        }
     }
 
     func testDisabledActionsCannotRunFromOldButtons() {
@@ -281,7 +329,7 @@ final class BenInteractionTests: XCTestCase {
         let text = String(repeating: "  頭髮與發展 📚\n", count: 140)
         let result = String(repeating: "  头发与发展 📚\n", count: 140)
         model.showActionBar(for: context(text))
-        model.executeAction(ConvertChineseAction(direction: .simplified))
+        model.executeAction(ConvertChineseAction())
         for _ in 0..<150 where model.isStreaming { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(model.mode, .conversion(.simplified))
         XCTAssertNil(model.errorMessage)
@@ -299,7 +347,7 @@ final class BenInteractionTests: XCTestCase {
     func testCancelledConversionCannotReopenOrReplaceAnotherSelection() async throws {
         let model = OverlayViewModel(settings: settingsFixture().0)
         model.showActionBar(for: context("图书馆"))
-        model.executeAction(ConvertChineseAction(direction: .traditional))
+        model.executeAction(ConvertChineseAction())
         model.close()
         model.showActionBar(for: context("第二次"))
         try await Task.sleep(for: .milliseconds(60))
@@ -316,15 +364,21 @@ final class BenInteractionTests: XCTestCase {
         defer { model.close() }
         controller.showActionBar(for: context("测试"))
         let full = controller.panelFrame.size
-        XCTAssertGreaterThan(full.width, 180)
+        XCTAssertGreaterThan(full.width, 140)
+        XCTAssertLessThan(full.width, 200)
         XCTAssertLessThan(full.height, 40)
-        model.close()
-        settings.setAction("translate", enabled: false)
-        settings.setAction("opencc.s2t", enabled: false)
-        try await Task.sleep(for: .milliseconds(50))
-        controller.showActionBar(for: context("測試"))
+        controller.showActionBar(for: context("Hello"))
         XCTAssertLessThan(controller.panelFrame.width, 105)
         XCTAssertEqual(controller.panelFrame.height, full.height)
+        model.close()
+        settings.setAction("translate", enabled: false)
+        try await Task.sleep(for: .milliseconds(50))
+        controller.showActionBar(for: context("測試"))
+        XCTAssertTrue(controller.isVisible)
+        XCTAssertLessThan(controller.panelFrame.width, 105)
+        XCTAssertEqual(controller.panelFrame.height, full.height)
+        controller.showActionBar(for: context("123"))
+        XCTAssertFalse(controller.isVisible)
     }
 
     func testOpenCCResourcesAndNoticesAreBundled() throws {
@@ -369,9 +423,6 @@ final class BenInteractionTests: XCTestCase {
     func testCardFollowsTextThenStopsGrowingAndKeepsItsAnchor() async throws {
         let (settings, _, _) = settingsFixture()
         settings.apiKey = ""
-        for action in ActionCatalog.all where action is ConvertChineseAction {
-            settings.setAction(action.id, enabled: false)
-        }
         let model = OverlayViewModel(settings: settings)
         let controller = OverlayController(viewModel: model)
         defer { model.close() }

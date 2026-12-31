@@ -353,7 +353,15 @@ final class AppSettings {
     init(defaults: UserDefaults = .standard, keychain: any APIKeyStore = KeychainStore.shared) {
         self.defaults = defaults
         self.keychain = keychain
-        self.disabledActionIDs = Set(defaults.stringArray(forKey: Keys.disabledActionIDs) ?? [])
+        var disabled = Set(defaults.stringArray(forKey: Keys.disabledActionIDs) ?? [])
+        let oldDirections: Set<String> = ["opencc.s2t", "opencc.t2s"]
+        if !disabled.isDisjoint(with: oldDirections) {
+            // Keep conversion available if either direction was enabled before the merge.
+            if oldDirections.isSubset(of: disabled) { disabled.insert(ConvertChineseAction().id) }
+            disabled.subtract(oldDirections)
+            defaults.set(disabled.sorted(), forKey: Keys.disabledActionIDs)
+        }
+        self.disabledActionIDs = disabled
         self.isEnabled = defaults.object(forKey: Keys.isEnabled) as? Bool ?? true
         self.enablePasteboardFallback = defaults.object(forKey: Keys.enablePasteboardFallback) as? Bool ?? true
 

@@ -3,13 +3,13 @@ import SwiftUI
 
 struct OverlayRootView: View {
     let viewModel: OverlayViewModel
+    var actions: [any SelectionAction]
     let onDrag: (Bool) -> Void
 
     var body: some View {
         switch viewModel.mode {
         case .hidden, .actionBar:
-            ActionBarView(actions: viewModel.context.map(viewModel.availableActions(for:)) ?? viewModel.actions,
-                          select: viewModel.executeAction)
+            ActionBarView(actions: actions, select: viewModel.executeAction)
         case .translation, .conversion:
             ResultCardView(viewModel: viewModel, onDrag: onDrag)
         }
@@ -28,12 +28,12 @@ struct ActionBarView: View {
                 }
                 Button { select?(action) } label: {
                     HStack(spacing: 6) {
-                        if let conversion = action as? ConvertChineseAction {
-                            Text(conversion.direction.source)
-                            Image(systemName: "arrow.right")
-                                .font(.system(size: 11, weight: .bold))
+                        if action is ConvertChineseAction {
+                            Text("简")
+                            Image(systemName: action.systemImage)
+                                .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(Palette.mint)
-                            Text(conversion.direction.target)
+                            Text("繁")
                         } else {
                             Image(systemName: action.systemImage)
                                 .font(.system(size: 15, weight: .semibold))
@@ -99,11 +99,15 @@ private struct ResultCardView: View {
 
     private var header: some View {
         HStack(spacing: 5) {
-            if let direction = viewModel.conversion {
+            if case .conversion(let direction) = viewModel.mode {
                 HStack(spacing: 7) {
-                    Text(direction.source + "体中文")
-                    Image(systemName: "arrow.right").font(.system(size: 10, weight: .medium))
-                    Text(direction.target + "体中文").foregroundStyle(accent)
+                    if let direction {
+                        Text(direction.source + "体中文")
+                        Image(systemName: "arrow.right").font(.system(size: 10, weight: .medium))
+                        Text(direction.target + "体中文").foregroundStyle(accent)
+                    } else {
+                        Text("简繁转换")
+                    }
                     Text("本地").font(.system(size: 10, weight: .medium))
                         .padding(.horizontal, 6).padding(.vertical, 3)
                         .background(accent.opacity(0.1), in: Capsule())
@@ -207,10 +211,10 @@ private struct ResultCardView: View {
             HStack(spacing: 9) {
                 if viewModel.isStreaming {
                     ProgressView().controlSize(.small).tint(accent)
-                    Text(viewModel.conversion != nil ? "正在转换…" : viewModel.isReasoning ? "思考中…" : "正在翻译…")
+                    Text(viewModel.isConversion ? "正在转换…" : viewModel.isReasoning ? "思考中…" : "正在翻译…")
                 } else {
                     Image(systemName: "stop.circle")
-                    Text(viewModel.conversion == nil ? "已停止翻译" : "已停止转换")
+                    Text(viewModel.isConversion ? "已停止转换" : "已停止翻译")
                 }
             }
             .font(.system(size: 14))
@@ -248,7 +252,7 @@ private struct ResultCardView: View {
                 Text("已截断").font(.caption).foregroundStyle(.orange)
                     .help("仅翻译前 \(viewModel.sourceText.count) 个字符")
             }
-            if viewModel.conversion != nil, viewModel.canCopy, viewModel.sourceText == viewModel.translatedText {
+            if viewModel.isConversion, viewModel.canCopy, viewModel.sourceText == viewModel.translatedText {
                 Text("无需转换").font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 2)
@@ -264,12 +268,12 @@ private struct ResultCardView: View {
                 if viewModel.stoppedWithPartialResult {
                     Text("已停止").font(.caption).foregroundStyle(.secondary)
                 }
-                if viewModel.errorMessage != nil && viewModel.conversion == nil {
+                if viewModel.errorMessage != nil && !viewModel.isConversion {
                     Button("打开设置") { viewModel.onOpenSettings?() }
                         .buttonStyle(.plain)
                         .foregroundStyle(accent)
                 }
-                if viewModel.conversion == nil || !viewModel.canCopy {
+                if !viewModel.isConversion || !viewModel.canCopy {
                     Button {
                         viewModel.retryTranslation()
                     } label: {
@@ -283,8 +287,8 @@ private struct ResultCardView: View {
                         .padding(.horizontal, viewModel.canCopy ? 0 : 7)
                     }
                     .buttonStyle(OverlayButtonStyle())
-                    .help(viewModel.conversion == nil ? "重新翻译" : "重新转换")
-                    .accessibilityLabel(viewModel.conversion == nil ? "重新翻译" : "重新转换")
+                    .help(viewModel.isConversion ? "重新转换" : "重新翻译")
+                    .accessibilityLabel(viewModel.isConversion ? "重新转换" : "重新翻译")
                 }
                 if viewModel.canCopy {
                     Button {
@@ -299,7 +303,7 @@ private struct ResultCardView: View {
                         .foregroundStyle(accent)
                     }
                     .buttonStyle(OverlayButtonStyle(tint: accent, fill: 0.12, radius: 9))
-                    .help(viewModel.conversion == nil ? "复制译文" : "复制转换结果")
+                    .help(viewModel.isConversion ? "复制转换结果" : "复制译文")
                 }
             }
         }

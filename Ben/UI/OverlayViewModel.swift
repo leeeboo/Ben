@@ -9,7 +9,7 @@ final class OverlayViewModel: SelectionActionPresenter {
         case hidden
         case actionBar
         case translation
-        case conversion(ChineseScript)
+        case conversion(ChineseScript?)
 
         var isCard: Bool {
             switch self {
@@ -22,9 +22,9 @@ final class OverlayViewModel: SelectionActionPresenter {
     var mode: Mode = .hidden
     var context: SelectionContext?
 
-    var conversion: ChineseScript? {
-        if case .conversion(let direction) = mode { return direction }
-        return nil
+    var isConversion: Bool {
+        if case .conversion = mode { return true }
+        return false
     }
 
     // Both result cards share source, selection, copy and sizing behavior.
@@ -58,6 +58,7 @@ final class OverlayViewModel: SelectionActionPresenter {
     private var copiedFeedbackTask: Task<Void, Never>?
 
     var onOpenSettings: (() -> Void)?
+    var onShowActions: (([any SelectionAction]) -> Void)?
     var onLayoutChangeRequested: (() -> Void)?
     var onStreamLayoutRequested: (() -> Void)?
     var onDismissPanel: (() -> Void)?
@@ -72,7 +73,12 @@ final class OverlayViewModel: SelectionActionPresenter {
     }
 
     func showActionBar(for context: SelectionContext) {
-        guard !isPinned, !availableActions(for: context).isEmpty else { return }
+        guard !isPinned else { return }
+        let available = availableActions(for: context)
+        guard !available.isEmpty else {
+            if mode != .hidden { close() }
+            return
+        }
         cancelStreaming()
         resetCopyFeedback()
         self.context = context
@@ -82,7 +88,7 @@ final class OverlayViewModel: SelectionActionPresenter {
         self.translatedText = ""
         self.isReasoning = false
         self.mode = .actionBar
-        onLayoutChangeRequested?()
+        onShowActions?(available)
     }
 
     func executeAction(_ action: any SelectionAction) {
@@ -96,7 +102,7 @@ final class OverlayViewModel: SelectionActionPresenter {
         startTranslation(for: context)
     }
 
-    func presentConversion(for context: SelectionContext, direction: ChineseScript) {
+    func presentConversion(for context: SelectionContext) {
         cancelStreaming()
         resetCopyFeedback()
         requestNumber += 1
@@ -106,14 +112,15 @@ final class OverlayViewModel: SelectionActionPresenter {
         isShortSource = sourceText.count <= 54 && !sourceText.contains("\n")
         translatedText = ""
         errorMessage = nil
-        mode = .conversion(direction)
+        mode = .conversion(nil)
         isStreaming = true
         onLayoutChangeRequested?()
         streamingTask = Task { [weak self] in
             do {
-                let result = try await ChineseConverter.shared.convert(context.text, to: direction)
+                let result = try await ChineseConverter.shared.convertAutomatically(context.text)
                 guard !Task.isCancelled else { return }
-                self?.translatedText = result
+                self?.mode = .conversion(result.target)
+                self?.translatedText = result.text
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.errorMessage = error.localizedDescription
@@ -214,8 +221,8 @@ final class OverlayViewModel: SelectionActionPresenter {
 
     func retryTranslation() {
         guard let context else { return }
-        if let conversion {
-            presentConversion(for: context, direction: conversion)
+        if isConversion {
+            presentConversion(for: context)
         } else if mode == .translation {
             startTranslation(for: context, overrideTargetLanguage: targetLanguage)
         }
@@ -235,7 +242,7 @@ final class OverlayViewModel: SelectionActionPresenter {
 
     func copyTranslation(to pasteboard: NSPasteboard = .general) {
         guard canCopy else { return }
-        let text = conversion == nil ? translatedText.trimmingCharacters(in: .whitespacesAndNewlines) : translatedText
+        let text = isConversion ? translatedText : translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         pasteboard.clearContents()
         guard pasteboard.setString(text, forType: .string) else { return }

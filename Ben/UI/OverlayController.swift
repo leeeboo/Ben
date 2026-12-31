@@ -18,7 +18,7 @@ final class OverlayController {
         self.viewModel = viewModel
         panel = FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 84, height: 34))
         var dragHandler: ((Bool) -> Void)?
-        host = NSHostingController(rootView: OverlayRootView(viewModel: viewModel) { dragHandler?($0) })
+        host = NSHostingController(rootView: OverlayRootView(viewModel: viewModel, actions: viewModel.actions) { dragHandler?($0) })
         host.sizingOptions = []
         panel.contentViewController = host
         panel.setContentSize(host.sizeThatFits(in: CGSize(width: 600, height: 44)))
@@ -30,16 +30,15 @@ final class OverlayController {
             self.hasUserDraggedCurrentCard = true
             if !dragging { self.scheduleLayout() }
         }
-        viewModel.onLayoutChangeRequested = { [weak self] in
+        viewModel.onShowActions = { [weak self] actions in
             guard let self else { return }
-            if self.viewModel.mode == .actionBar {
-                self.layoutTask?.cancel()
-                self.layoutTask = nil
-                self.updatePanelFrameAndPresent()
-            } else {
-                self.scheduleLayout()
-            }
+            self.layoutTask?.cancel()
+            self.layoutTask = nil
+            // Supply this selection's buttons before measuring, without waiting for SwiftUI observation.
+            self.host.rootView.actions = actions
+            self.updatePanelFrameAndPresent()
         }
+        viewModel.onLayoutChangeRequested = { [weak self] in self?.scheduleLayout() }
         viewModel.onStreamLayoutRequested = { [weak self] in self?.scheduleLayout(streaming: true) }
         viewModel.onDismissPanel = { [weak self] in self?.hidePanel() }
     }

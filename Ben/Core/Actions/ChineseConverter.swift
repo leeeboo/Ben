@@ -49,4 +49,23 @@ actor ChineseConverter {
         // The C API returns a null-terminated string. Preserve any embedded nulls.
         return try text.components(separatedBy: "\0").map(converter.convert).joined(separator: "\0")
     }
+
+    /// Use OpenCC's phrase mappings even for a single character or a mostly Latin selection.
+    func convertAutomatically(_ text: String) throws -> (text: String, target: ChineseScript?) {
+        let traditional = try convert(text, to: .traditional)
+        let simplified = try convert(text, to: .simplified)
+        try Task.checkCancellation()
+        if traditional == simplified { return (traditional, nil) }
+        if simplified == text { return (traditional, .traditional) }
+        if traditional == text { return (simplified, .simplified) }
+
+        // Mixed scripts: convert the majority to the other script. Ties go to traditional.
+        func changes(in result: String) -> Int {
+            zip(text.unicodeScalars, result.unicodeScalars).reduce(0) { count, pair in
+                count + (pair.0 == pair.1 ? 0 : 1)
+            }
+        }
+        return changes(in: simplified) > changes(in: traditional)
+            ? (simplified, .simplified) : (traditional, .traditional)
+    }
 }

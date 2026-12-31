@@ -10,7 +10,7 @@ public enum SelectionActionExecutionMode: Sendable {
 @MainActor
 public protocol SelectionActionPresenter: AnyObject {
     func presentTranslation(for context: SelectionContext)
-    func presentConversion(for context: SelectionContext, direction: ChineseScript)
+    func presentConversion(for context: SelectionContext)
 }
 
 /// Extensible action contract for the floating Action Bar.
@@ -48,7 +48,7 @@ public struct TranslateAction: SelectionAction {
     }
 }
 
-public enum ChineseScript: String, Sendable, CaseIterable {
+enum ChineseScript: String, Sendable, CaseIterable {
     case traditional = "s2t"
     case simplified = "t2s"
 
@@ -57,22 +57,28 @@ public enum ChineseScript: String, Sendable, CaseIterable {
 }
 
 struct ConvertChineseAction: SelectionAction {
-    let direction: ChineseScript
-    var id: String { "opencc." + direction.rawValue }
-    var title: String { "\(direction.source)体转\(direction.target)体" }
-    var systemImage: String { "character.zh" }
+    let id = "opencc"
+    let title = "简繁转换"
+    let systemImage = "arrow.left.arrow.right"
     let executionMode: SelectionActionExecutionMode = .inlinePopover
+
+    func isAvailable(for context: SelectionContext) -> Bool {
+        // Check for Han even in mixed text, without opening dictionaries on selection.
+        context.text.unicodeScalars.contains { scalar in
+            scalar.properties.isUnifiedIdeograph || scalar == "〇" ||
+                (0xF900...0xFAFF).contains(scalar.value) || (0x2F800...0x2FA1F).contains(scalar.value)
+        }
+    }
 
     @MainActor
     func execute(for context: SelectionContext, presenter: any SelectionActionPresenter) {
-        presenter.presentConversion(for: context, direction: direction)
+        presenter.presentConversion(for: context)
     }
 }
 
 enum ActionCatalog {
     static let all: [any SelectionAction] = [
         TranslateAction(),
-        ConvertChineseAction(direction: .traditional),
-        ConvertChineseAction(direction: .simplified)
+        ConvertChineseAction()
     ]
 }
